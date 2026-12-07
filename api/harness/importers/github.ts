@@ -501,17 +501,18 @@ export async function importRepo(
     .bind(prefix, `${prefix}\u{10FFFF}`)
     .all<{ source_key: string }>();
   const extensionKeys = new Set(extItems.map((r) => r.source_key));
-  /** extensions whose folder is still here, read as something else: kept at their last revision, not retired */
+  /** extensions whose folder is still here (read as a skill now): kept at their last revision, not retired */
   const keptExtensions = new Set<string>();
-  const notExtensions = (list: VersionInput[]) => {
+  const notExtensions = (list: VersionInput[], folders: boolean) => {
     for (let i = list.length - 1; i >= 0; i--) {
       if (!extensionKeys.has(list[i].sourceKey)) continue;
       result.rejected.push({ path: list[i].sourceKey, errors: ['kind_or_extension_id_fixed'] });
-      keptExtensions.add(list[i].sourceKey);
+      // an assistant is a file: one at an extension's old folder path says the folder is gone
+      if (folders) keptExtensions.add(list[i].sourceKey);
       list.splice(i, 1);
     }
   };
-  notExtensions(inputs);
+  notExtensions(inputs, true);
   result.skills = inputs.length;
 
   // the assistants, named clear of the skills of this import
@@ -534,7 +535,7 @@ export async function importRepo(
         { rules, hash },
       )
     : { inputs: [], rejected: [] };
-  notExtensions(assistants.inputs);
+  notExtensions(assistants.inputs, false);
   result.assistants = assistants.inputs.length;
   result.rejected.push(...assistants.rejected);
 
