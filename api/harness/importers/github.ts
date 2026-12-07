@@ -493,8 +493,23 @@ export async function importRepo(
       repoStars: repo.stargazers_count,
     });
   }
-  result.skills = inputs.length;
   const prefix = `github:${repo.full_name.toLowerCase()}:`;
+  // a folder that is an extension here is never read as a skill or an assistant again, its manifest there or not:
+  // the item stays what it is (store.ts refuses it too), and so is no plugin's member either
+  const { results: extItems } = await db
+    .prepare("SELECT source_key FROM items WHERE kind = 'extension' AND source_key >= ?1 AND source_key < ?2")
+    .bind(prefix, `${prefix}\u{10FFFF}`)
+    .all<{ source_key: string }>();
+  const extensionKeys = new Set(extItems.map((r) => r.source_key));
+  const notExtensions = (list: VersionInput[]) => {
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (!extensionKeys.has(list[i].sourceKey)) continue;
+      result.rejected.push({ path: list[i].sourceKey, errors: ['kind_or_extension_id_fixed'] });
+      list.splice(i, 1);
+    }
+  };
+  notExtensions(inputs);
+  result.skills = inputs.length;
 
   // the assistants, named clear of the skills of this import
   const assistants = assistantFiles.length
@@ -516,6 +531,7 @@ export async function importRepo(
         { rules, hash },
       )
     : { inputs: [], rejected: [] };
+  notExtensions(assistants.inputs);
   result.assistants = assistants.inputs.length;
   result.rejected.push(...assistants.rejected);
 

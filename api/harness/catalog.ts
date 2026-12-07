@@ -292,6 +292,8 @@ async function browse(db: D1Database, query: ListQuery, publisherId: string | un
 async function facetCount(db: D1Database, query: ListQuery, publisherId: string | undefined): Promise<number | null> {
   const dims = [query.runtime && facetKey('runtime', query.runtime, query.kind), query.tag && facetKey('tag', query.tag, query.kind)].filter(Boolean) as string[];
   if (publisherId || dims.length > 1) return null;
+  // '@' joins a facet to its kind: a value with one names no facet of its own (nor a hidden kind's)
+  if ([query.runtime, query.tag].some((v) => v?.includes('@'))) return null;
   const key = dims[0] ?? (query.kind ? `kind:${query.kind}` : 'all');
   // the facets count every kind: a hidden kind has none, and across kinds its own count comes off ('kind:<k>'
   // off 'all', 'runtime:node@<k>' off 'runtime:node')

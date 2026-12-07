@@ -27,8 +27,15 @@ const values = new Map();
 const flags = new Set();
 const positional = [];
 for (let i = 0; i < args.length; i++) {
-  if (VALUED.includes(args[i])) values.set(args[i], args[++i]);
-  else if (args[i].startsWith('--')) flags.add(args[i]);
+  if (VALUED.includes(args[i])) {
+    // each once, each with its value: a second --revisions must not undo the first
+    const value = args[++i];
+    if (values.has(args[i - 1]) || value === undefined) {
+      console.error(`${args[i - 1]} ${value === undefined ? 'needs a value' : 'is given twice'}`);
+      process.exit(2);
+    }
+    values.set(args[i - 1], value);
+  } else if (args[i].startsWith('--')) flags.add(args[i]);
   else positional.push(args[i]);
 }
 const flag = (name) => flags.has(name);

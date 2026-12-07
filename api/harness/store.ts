@@ -332,6 +332,8 @@ async function saveChunk(env: Env, inputs: VersionInput[], result: SaveResult, c
   const restore: { group: D1PreparedStatement[]; id: string; version: string; fallback: SearchDoc }[] = [];
   /** R2 writes for the new versions, each object once (many skills share a file) */
   const writes = new Map<string, () => Promise<unknown>>();
+  /** the bytes of the zips in `writes` */
+  const queued = { bytes: 0 };
 
   for (const input of inputs) {
     const group: D1PreparedStatement[] = [];
@@ -379,7 +381,7 @@ async function saveChunk(env: Env, inputs: VersionInput[], result: SaveResult, c
       }
       const versionId = uuidv7();
       const fileRows = await fileRowsOf(env, input, writes);
-      const archive = await archiveOf(env, input, writes);
+      const archive = await archiveOf(env, input, writes, queued);
       let itemId = old?.id;
       if (!itemId) {
         itemId = uuidv7();
@@ -517,7 +519,7 @@ async function saveChunk(env: Env, inputs: VersionInput[], result: SaveResult, c
     // write leaves the rows unwritten and only unreferenced objects behind)
     const versionId = uuidv7();
     const fileRows = await fileRowsOf(env, input, writes);
-    const archive = await archiveOf(env, input, writes);
+    const archive = await archiveOf(env, input, writes, queued);
     let readmeKey: string | null = null;
     if (input.hosted && input.readme?.trim()) {
       const key = `readme/${versionId}.html`;
@@ -608,12 +610,25 @@ async function fileRowsOf(env: Env, input: VersionInput, writes: Map<string, () 
   return rows;
 }
 
-/** The package as one zip, queued for R2, when the license lets us hand it out. */
-async function archiveOf(env: Env, input: VersionInput, writes: Map<string, () => Promise<unknown>>): Promise<{ sha: string; size: number } | null> {
+/** Zips queued for R2 at most this much together: a bigger one is written at once, so a chunk of whole packages never holds them all. */
+const QUEUED_ZIP_BYTES = 8 * 1024 * 1024;
+
+/** The package as one zip, queued for R2 (or written at once past QUEUED_ZIP_BYTES), when the license lets us hand it out. */
+async function archiveOf(
+  env: Env,
+  input: VersionInput,
+  writes: Map<string, () => Promise<unknown>>,
+  queued: { bytes: number },
+): Promise<{ sha: string; size: number } | null> {
   if (!input.hosted || !input.files.length) return null;
   const zip = buildZip(input.files);
   const sha = await sha256(zip);
-  writes.set(`archive:${sha}`, () => putArchive(env.HARNESS_FILES, sha, zip));
+  // still before any row refers to it: the rows are written after this chunk's writes
+  if (queued.bytes + zip.length > QUEUED_ZIP_BYTES) await putArchive(env.HARNESS_FILES, sha, zip);
+  else {
+    queued.bytes += zip.length;
+    writes.set(`archive:${sha}`, () => putArchive(env.HARNESS_FILES, sha, zip));
+  }
   return { sha, size: zip.length };
 }
 

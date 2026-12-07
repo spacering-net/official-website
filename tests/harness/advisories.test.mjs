@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { advisoriesFor, advisoryApplies, advisoryOf } from '../../api/harness/advisories.ts';
 import { harnessApi } from '../../api/harness/routes.ts';
 import { saveVersions } from '../../api/harness/store.ts';
@@ -101,6 +103,14 @@ test('a retired or removed item answers /resolve without advisories', async () =
     sql(e, 'UPDATE items SET status = ? WHERE id = ?', status, a.id);
     assert.deepEqual(await resolve(e, [{ id: a.id, revision: 1 }]), [{ id: a.id, status, installed: { revision: 1, status: 'ok' } }]);
   }
+});
+
+test('the advisory script takes each option once, with its value, before it touches any database', () => {
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  const script = (...a) => execFileSync(process.execPath, ['scripts/harness-advisory.mjs', ...a], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PATH: '' } });
+  // a second --revisions would otherwise leave it naming every revision
+  assert.throws(() => script('someone/pdf-forms', '--severity', 'high', '--action', 'disable', '--revisions', '1', '--summary-en', 'x', '--revisions'), /needs a value/);
+  assert.throws(() => script('someone/pdf-forms', '--revisions', '1', '--revisions', '2', '--severity', 'high', '--action', 'disable', '--summary-en', 'x'), /given twice/);
 });
 
 test('advisories for a hundred items are read in one statement', async () => {

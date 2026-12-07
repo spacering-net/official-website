@@ -797,6 +797,24 @@ test('an extension item keeps its kind and id: no version of another kind or id 
   assert.equal(itemOf(e, 'someone.pdf-forms'), undefined);
 });
 
+test('a folder that is an extension here is never read as a skill again, its manifest gone or not', async (t) => {
+  const e = apiEnv();
+  const gh = fakeGithub(t);
+  const license = 'MIT License\n\nPermission is hereby granted, free of charge, to any person obtaining a copy';
+  const skill = '---\nname: one\ndescription: A skill in a folder that is an extension.\n---\n# One\n';
+  gh.commit({ LICENSE: license, 'ext/one/codeg-extension.json': JSON.stringify(manifest('acme.one')), 'ext/one/SKILL.md': skill });
+  await run(e);
+  const before = itemOf(e, 'acme.one');
+  gh.commit({ LICENSE: license, 'ext/one/SKILL.md': skill });
+  const result = await run(e);
+  assert.match(rejected(result, 'ext/one').concat(result.rejected.filter((r) => r.path === 'github:acme/linear:ext/one').flatMap((r) => r.errors)).join('\n'), /kind_or_extension_id_fixed/);
+  const after = rows(e, 'SELECT * FROM items WHERE id = ?', before.id)[0];
+  assert.equal(after.kind, 'extension');
+  assert.equal(after.extension_id, 'acme.one');
+  assert.equal(after.latest_revision, 1);
+  assert.equal(rows(e, "SELECT count(*) AS n FROM items WHERE kind = 'skill'")[0].n, 0);
+});
+
 test("an extension whose own license file is not one we can name is not hosted, whatever the repository's is", async () => {
   const e = apiEnv();
   const files = [...filesOf(pkg('declarative-extension')), { path: 'LICENSE', data: enc.encode('Copyright ACME. All rights reserved.\n'), executable: false }];
@@ -833,6 +851,8 @@ test('with extensions switched off, the ones imported before are on no shelf and
   const tagsAll = await listTags(e.HARNESS_DB);
   for (const t of tags) assert.ok(t.count <= tagsAll.find((x) => x.id === t.id).count);
   assert.equal((await listItems(e.HARNESS_DB, { hide: ['extension'] })).approxTotal, 1);
+  // a filter value with '@' names no facet: not the hidden kind's either
+  assert.equal((await listItems(e.HARNESS_DB, { runtime: 'none@extension', hide: ['extension'] })).approxTotal, null);
   assert.equal((await listItems(e.HARNESS_DB, {})).approxTotal, 2);
 });
 
