@@ -812,6 +812,8 @@ test('a folder that is an extension here is never read as a skill again, its man
   assert.equal(after.kind, 'extension');
   assert.equal(after.extension_id, 'acme.one');
   assert.equal(after.latest_revision, 1);
+  // its folder is still there: kept as it was, not retired
+  assert.equal(after.status, before.status);
   assert.equal(rows(e, "SELECT count(*) AS n FROM items WHERE kind = 'skill'")[0].n, 0);
 });
 

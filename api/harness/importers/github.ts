@@ -501,10 +501,13 @@ export async function importRepo(
     .bind(prefix, `${prefix}\u{10FFFF}`)
     .all<{ source_key: string }>();
   const extensionKeys = new Set(extItems.map((r) => r.source_key));
+  /** extensions whose folder is still here, read as something else: kept at their last revision, not retired */
+  const keptExtensions = new Set<string>();
   const notExtensions = (list: VersionInput[]) => {
     for (let i = list.length - 1; i >= 0; i--) {
       if (!extensionKeys.has(list[i].sourceKey)) continue;
       result.rejected.push({ path: list[i].sourceKey, errors: ['kind_or_extension_id_fixed'] });
+      keptExtensions.add(list[i].sourceKey);
       list.splice(i, 1);
     }
   };
@@ -650,6 +653,7 @@ export async function importRepo(
   // and so does every one while the switch is off.
   const now = new Set([...inputs, ...assistants.inputs].map((i) => i.sourceKey));
   for (const r of extRootsFound) now.add(`${prefix}${r}`);
+  for (const key of keptExtensions) now.add(key);
   const { results: before } = await db
     .prepare("SELECT source_key, status, listed_reasons FROM items WHERE source_key >= ?1 AND source_key < ?2 AND status NOT IN ('retired', 'removed', 'draft') AND kind != 'plugin'")
     .bind(prefix, `${prefix}\u{10FFFF}`)
