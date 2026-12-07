@@ -159,6 +159,28 @@ export interface HarnessDict {
     notes: string;
     elsewhere: string;
   };
+  /** Codeg extensions: what their pages show of what they may do */
+  extension: {
+    section: string;
+    runsCode: string;
+    declarative: string;
+    approval: string;
+    approved: string;
+    pending: string;
+    notNeeded: string;
+    highImpact: string;
+    impacts: Record<'runsCode' | 'answersPermissions' | 'rewritesPrompts' | 'addsAgentTools', string>;
+    grants: string;
+    noGrants: string;
+    contributes: string;
+    parts: Record<
+      'settings' | 'tools' | 'commands' | 'panels' | 'statusBar' | 'hooks' | 'events' | 'mcp' | 'agents' | 'themes' | 'terminalThemes' | 'quickMessages' | 'automationTemplates',
+      (n: number) => string
+    >;
+    id: string;
+    codeg: string;
+    consent: string;
+  };
   item: {
     by: string;
     version: string;
@@ -221,8 +243,8 @@ export interface HarnessDict {
 }
 
 const runtimes = {
-  en: { node: 'Node.js', python: 'Python', remote: 'Remote', docker: 'Docker', shell: 'Shell', none: 'No code', bundle: 'MCP bundle', dotnet: '.NET', rust: 'Rust' },
-  zh: { node: 'Node.js', python: 'Python', remote: '远程', docker: 'Docker', shell: 'Shell', none: '无代码', bundle: 'MCP 包', dotnet: '.NET', rust: 'Rust' },
+  en: { node: 'Node.js', python: 'Python', remote: 'Remote', docker: 'Docker', shell: 'Shell', none: 'No code', bundle: 'MCP bundle', dotnet: '.NET', rust: 'Rust', native: 'Native' },
+  zh: { node: 'Node.js', python: 'Python', remote: '远程', docker: 'Docker', shell: 'Shell', none: '无代码', bundle: 'MCP 包', dotnet: '.NET', rust: 'Rust', native: '原生' },
 };
 
 /** Hosts by the names plugin manifests are filed under (api/harness/plugin.ts). */
@@ -409,6 +431,43 @@ export const harnessDicts: Record<Lang, HarnessDict> = {
       removed: 'Removed',
       notes: 'Release notes',
       elsewhere: 'Other ways to install',
+    },
+    extension: {
+      section: 'What it may do',
+      runsCode: 'Runs code',
+      declarative: 'Runs no code',
+      approval: 'Approval',
+      approved: 'This revision is approved by a maintainer',
+      pending: 'Waiting for a maintainer to approve this revision: Codeg does not install it until then',
+      notNeeded: 'Needs no approval: it runs no code',
+      highImpact: 'Look twice',
+      impacts: {
+        runsCode: 'Runs code: a process, panels, MCP servers, agents or tools',
+        answersPermissions: 'Can answer permission requests',
+        rewritesPrompts: 'Can rewrite prompts, yours included',
+        addsAgentTools: 'Gives agents tools',
+      },
+      grants: 'Asks for',
+      noGrants: 'Nothing beyond its themes and texts',
+      contributes: 'Adds',
+      parts: {
+        settings: (n) => `${n} setting${n === 1 ? '' : 's'}`,
+        tools: (n) => `${n} tool${n === 1 ? '' : 's'}`,
+        commands: (n) => `${n} command${n === 1 ? '' : 's'}`,
+        panels: (n) => `${n} panel${n === 1 ? '' : 's'}`,
+        statusBar: (n) => `${n} status bar item${n === 1 ? '' : 's'}`,
+        hooks: (n) => `${n} hook${n === 1 ? '' : 's'}`,
+        events: (n) => `${n} event${n === 1 ? '' : 's'}`,
+        mcp: (n) => `${n} MCP server${n === 1 ? '' : 's'}`,
+        agents: (n) => `${n} agent${n === 1 ? '' : 's'}`,
+        themes: (n) => `${n} theme${n === 1 ? '' : 's'}`,
+        terminalThemes: (n) => `${n} terminal theme${n === 1 ? '' : 's'}`,
+        quickMessages: (n) => `${n} quick message${n === 1 ? '' : 's'}`,
+        automationTemplates: (n) => `${n} automation template${n === 1 ? '' : 's'}`,
+      },
+      id: 'Extension id',
+      codeg: 'Codeg',
+      consent: 'Consent fingerprint',
     },
     item: {
       by: 'by',
@@ -698,6 +757,43 @@ export const harnessDicts: Record<Lang, HarnessDict> = {
       removed: '移除',
       notes: '发布说明',
       elsewhere: '其他安装方式',
+    },
+    extension: {
+      section: '它能做什么',
+      runsCode: '会运行代码',
+      declarative: '不运行代码',
+      approval: '批准',
+      approved: '这个修订已经维护者批准',
+      pending: '这个修订等待维护者批准：批准之前 Codeg 不会安装',
+      notNeeded: '不需要批准：它不运行代码',
+      highImpact: '需要留意',
+      impacts: {
+        runsCode: '会运行代码：进程、面板、MCP 服务、智能体或工具',
+        answersPermissions: '可以应答权限请求',
+        rewritesPrompts: '可以改写提示词，包括你输入的',
+        addsAgentTools: '给智能体添加工具',
+      },
+      grants: '申请的权限',
+      noGrants: '只有主题和文案，没有别的权限',
+      contributes: '添加',
+      parts: {
+        settings: (n) => `设置 ${n}`,
+        tools: (n) => `工具 ${n}`,
+        commands: (n) => `命令 ${n}`,
+        panels: (n) => `面板 ${n}`,
+        statusBar: (n) => `状态栏项 ${n}`,
+        hooks: (n) => `钩子 ${n}`,
+        events: (n) => `事件 ${n}`,
+        mcp: (n) => `MCP 服务 ${n}`,
+        agents: (n) => `智能体 ${n}`,
+        themes: (n) => `主题 ${n}`,
+        terminalThemes: (n) => `终端配色 ${n}`,
+        quickMessages: (n) => `快捷消息 ${n}`,
+        automationTemplates: (n) => `自动化模板 ${n}`,
+      },
+      id: '扩展 id',
+      codeg: 'Codeg',
+      consent: '同意指纹',
     },
     item: {
       by: '发布者',

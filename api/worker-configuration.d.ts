@@ -16,6 +16,7 @@ interface __BaseEnv_Env {
 	ASSETS: Fetcher;
 	HARNESS_REVIEW: string;
 	HARNESS_PLUGINS: string;
+	HARNESS_EXTENSIONS: string;
 	SITE_URL: string;
 	BETTER_AUTH_SECRET: string;
 	GITHUB_CLIENT_ID: string;
@@ -35,7 +36,7 @@ type StringifyValues<EnvType extends Record<string, unknown>> = {
 	[Binding in keyof EnvType]: EnvType[Binding] extends string ? EnvType[Binding] : string;
 };
 declare namespace NodeJS {
-	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "HARNESS_REVIEW" | "HARNESS_PLUGINS" | "SITE_URL" | "BETTER_AUTH_SECRET" | "GITHUB_CLIENT_ID" | "GITHUB_CLIENT_SECRET" | "GOOGLE_CLIENT_ID" | "GOOGLE_CLIENT_SECRET" | "GITHUB_TOKEN">> {}
+	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "HARNESS_REVIEW" | "HARNESS_PLUGINS" | "HARNESS_EXTENSIONS" | "SITE_URL" | "BETTER_AUTH_SECRET" | "GITHUB_CLIENT_ID" | "GITHUB_CLIENT_SECRET" | "GOOGLE_CLIENT_ID" | "GOOGLE_CLIENT_SECRET" | "GITHUB_TOKEN">> {}
 }
 
 // Begin runtime types

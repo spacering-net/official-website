@@ -1,12 +1,17 @@
 {
-  "from": "/Users/xggz/work/ext-w0/src-tauri/crates/codeg-extension/schema",
-  "ref": null,
-  "commit": "beef119a6a47473b87b9c4342f868794d646fa65",
-  "dirty": true,
-  "copiedAt": "2026-12-07T12:05:58.866Z",
+  "from": "/Users/xggz/work/ext-integration/src-tauri/crates/codeg-extension/schema",
+  "ref": "b080d439d",
+  "commit": "b080d439d90ca97abd9d56510d41fcc2409b6487",
+  "dirty": false,
+  "copiedAt": "2026-12-07T13:30:00.000Z",
   "files": {
     "srn-fixtures.json": "fdc52677bde7b0c36831bc291a8769b39d1fb5920ab3b552612e13f12e90f708",
     "tree-hash-vectors.json": "59129292fdd28eaa3edb77e88afd2c5b19476be65a529634f26cba79a930d21f",
-    "grants-vectors.json": "6f63732a0d1f953033b33ff9215a47afa283b6566e9f4b71a6302a0cc1a04a7c"
+    "grants-vectors.json": "6f63732a0d1f953033b33ff9215a47afa283b6566e9f4b71a6302a0cc1a04a7c",
+    "manifest.schema.json": "644599362a706e4efab1572e3cc1eb22c09709316b9ae8fb787ea3b7e060db4b",
+    "samples/manifest-minimal.json": "bb406e65920988b35f04b8392106161c056a4fd631f0f5e9303fa0d52c1bc737",
+    "samples/manifest-full.json": "7bc0469015d7c426676d4088f5053453590deb8f2b7e1c583ca0c080d16053bd",
+    "samples/manifest-native.json": "40558b68c5223d7ab5f5bddc5bfb2021860d3712241face138bef83fdae5d1ae",
+    "samples/manifest-theme.json": "29adeb6e77a98d01b53bb83ab2ea2d23f4f314aa431df34d6db5d8ca568d1d25"
   }
 }

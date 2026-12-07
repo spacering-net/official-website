@@ -1,5 +1,7 @@
 import { hex } from '../ids';
+import { advisoriesFor, advisoriesForRevision } from './advisories';
 import { accessOf } from './assistant';
+import { extensionInfoOf, extensionStateOf, type ExtensionVersionRow } from './extension';
 import { mediaPath } from './importers/media';
 import type { AssistantMeta, Checks, ItemKind, ItemStatus, PinnedPackage, PromptMeta, Risk, Showcase, StoredAssistantCard, StoredPluginCard, StoredPromptCard } from './model';
 import type { PluginDescriptor } from './plugin';
@@ -34,8 +36,12 @@ export type { AssistantCard, AssistantInfo, InstallInfo, ItemDetail, ItemList, I
  * by its address or its exact name.
  */
 
-/** The kinds the shelves browse. */
-export const KINDS = ['skill', 'mcp', 'prompt', 'assistant', 'connector', 'plugin'] as const satisfies readonly ItemKind[];
+/** The kinds the shelves browse, when their switches are on (kindsOn). */
+export const KINDS = ['skill', 'mcp', 'prompt', 'assistant', 'connector', 'plugin', 'extension'] as const satisfies readonly ItemKind[];
+
+/** The kinds on the shelves and in /config now: plugins while HARNESS_PLUGINS is on, extensions while HARNESS_EXTENSIONS is. */
+export const kindsOn = (env: { HARNESS_PLUGINS?: string; HARNESS_EXTENSIONS?: string }): (typeof KINDS)[number][] =>
+  KINDS.filter((k) => (k !== 'plugin' || env.HARNESS_PLUGINS === 'on') && (k !== 'extension' || env.HARNESS_EXTENSIONS === 'on'));
 export const SORTS = ['popular', 'new', 'updated'] as const;
 export type Sort = (typeof SORTS)[number];
 export const PAGE_SIZE = 24;
@@ -396,6 +402,10 @@ interface VersionRow {
   packages: string;
   readme: string | null;
   created_at: string;
+  grants: string | null;
+  consent_sha256: string | null;
+  file_count: number;
+  files_size: number;
 }
 
 /** An item by its address (publisher handle and name), public or listed; null if there is none to show. */
@@ -411,7 +421,8 @@ async function versionRow(db: D1Database, itemId: string, revision?: number): Pr
   const where = revision === undefined ? 'v.id = (SELECT latest_version_id FROM items WHERE id = ?1)' : "v.item_id = ?1 AND v.revision = ?2 AND v.status != 'staged'";
   const stmt = db.prepare(
     `SELECT v.id, v.revision, v.version, v.status, v.risk, v.archive_sha256, v.archive_size, v.hosted, v.source_commit, v.source_url,
-            v.metadata, v.permissions, v.checks, v.listing, v.packages, v.readme, v.created_at, v.content_sha256, v.committed_at
+            v.metadata, v.permissions, v.checks, v.listing, v.packages, v.readme, v.created_at, v.content_sha256, v.committed_at,
+            v.grants, v.consent_sha256, v.file_count, v.files_size
        FROM item_versions v WHERE ${where}`,
   );
   return (revision === undefined ? stmt.bind(itemId) : stmt.bind(itemId, revision)).first<VersionRow>();
@@ -442,7 +453,8 @@ async function installInfo(db: D1Database, item: ItemSummary, v: VersionRow): Pr
     permissions: perms.detected,
     risk: v.risk,
     reviewed: item.reviewed,
-    advisories: [],
+    // the ones in force that name this revision (or all of them)
+    advisories: await advisoriesForRevision(db, item.id, v.revision),
   };
   if (item.kind === 'skill' && metadata.skill) {
     const { name, description, allowedTools, license, compatibility } = metadata.skill;
@@ -486,6 +498,10 @@ async function installInfo(db: D1Database, item: ItemSummary, v: VersionRow): Pr
       full: whole.full,
       notFull: whole.notFull,
     };
+  }
+  if (item.kind === 'extension') {
+    // bound to the revision by its tree hash; whether it may be installed is /resolve's (VersionState.extension)
+    info.extension = extensionInfoOf(v);
   }
   if (item.kind === 'assistant' && metadata.assistant) {
     const a = metadata.assistant;
@@ -622,6 +638,12 @@ interface ResolveRow {
   checks: string;
   packages: string;
   metadata: string | null;
+  v_id: string | null;
+  content_sha256: string | null;
+  grants: string | null;
+  consent_sha256: string | null;
+  file_count: number | null;
+  files_size: number | null;
 }
 
 /** A version as it stands now: what may change after it is published, and a hash that tells when any of it has. */
@@ -634,6 +656,21 @@ async function versionState(db: D1Database, r: ResolveRow): Promise<VersionState
     const d = (JSON.parse(r.metadata ?? '{}') as { plugin?: PluginDescriptor }).plugin;
     const whole = await wholeOf(db, r.id);
     plugin = { approved: whole.approved.has(r.revision!), full: whole.full, execSha256: d?.execSha256 ?? '' };
+  }
+  // an extension's: its consent fingerprint and whether this revision may be installed (an approval given or taken back changes the hash)
+  let extension: VersionState['extension'];
+  if (r.kind === 'extension' && r.id && r.v_id) {
+    const row: ExtensionVersionRow = {
+      id: r.v_id,
+      revision: r.revision!,
+      content_sha256: r.content_sha256 ?? '',
+      grants: r.grants,
+      consent_sha256: r.consent_sha256,
+      metadata: r.metadata,
+      file_count: r.file_count ?? 0,
+      files_size: r.files_size ?? 0,
+    };
+    extension = await extensionStateOf(db, r.id, row);
   }
   const state = {
     revision: r.revision!,
@@ -650,6 +687,7 @@ async function versionState(db: D1Database, r: ResolveRow): Promise<VersionState
       hasInstallScript: !!p.hasInstallScript,
     })),
     ...(plugin ? { plugin } : {}),
+    ...(extension ? { extension } : {}),
   };
   return { ...state, stateSha256: hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonical(state)))) };
 }
@@ -671,7 +709,8 @@ export async function resolveInstalled(db: D1Database, installed: { id: string; 
     .prepare(
       `SELECT j.key AS n, i.id, i.kind, i.status, i.visibility, i.name, i.reviewed, i.latest_revision, i.version_at, p.handle,
               (SELECT l.version FROM item_versions l WHERE l.id = i.latest_version_id) AS latest_version,
-              v.revision, v.status AS v_status, v.risk AS v_risk, v.permissions, v.checks, v.packages, v.metadata
+              v.revision, v.status AS v_status, v.risk AS v_risk, v.permissions, v.checks, v.packages, v.metadata,
+              v.id AS v_id, v.content_sha256, v.grants, v.consent_sha256, v.file_count, v.files_size
          FROM json_each(?1) j
          LEFT JOIN items i ON i.id = json_extract(j.value, '$.id')
          LEFT JOIN publishers p ON p.id = i.publisher_id
@@ -681,6 +720,9 @@ export async function resolveInstalled(db: D1Database, installed: { id: string; 
     .bind(JSON.stringify(installed))
     .all<ResolveRow>();
   const rows = new Map(results.map((r) => [r.n, r]));
+  // the advisories of every item that is out, in one statement
+  const out = results.filter((r) => r.id && r.visibility === 'public' && (r.status === 'public' || r.status === 'listed')).map((r) => r.id!);
+  const advisories = await advisoriesFor(db, out);
   return Promise.all(
     installed.map(async ({ id }, n): Promise<Resolved> => {
       const r = rows.get(n);
@@ -695,7 +737,7 @@ export async function resolveInstalled(db: D1Database, installed: { id: string; 
         ref: `${r.handle}/${r.name}`,
         kind: r.kind,
         latest: { revision: r.latest_revision, version: r.latest_version, publishedAt: r.version_at },
-        advisories: [],
+        advisories: advisories.get(r.id) ?? [],
         installed: r.revision === null ? null : await versionState(db, r),
       };
     }),

@@ -1,5 +1,6 @@
 import { asText, readTar, sha256, treeHash, type PackageFile } from '../files';
-import { licenseFromText, REDISTRIBUTABLE, spdx } from '../limits';
+import { EXTENSION_MANIFEST, extensionInput, extensionRoots, normalizeExtensionPackage, readExtension, type ExtensionContext, type ExtensionProblem } from '../extension';
+import { EXTENSION_LIMITS, licenseFromText, REDISTRIBUTABLE, spdx } from '../limits';
 import { excerpt, firstHeading, renderMarkdown } from '../markdown';
 import { listingOf, type Checks } from '../model';
 import { normalizePackage, type RawFile } from '../package';
@@ -22,7 +23,10 @@ import { pinPackages } from './packages';
  * owner, unclaimed until they sign in. Files are kept only when the license
  * allows; otherwise only their list and hashes, and clients fetch them from
  * GitHub at the same commit. A source may take the repository's assistants
- * too, in the same run (importers/assistants.ts), or only those.
+ * too, in the same run (importers/assistants.ts), or only those. While
+ * HARNESS_EXTENSIONS is on, every folder with a codeg-extension.json at its
+ * root is a Codeg extension (extension.ts): hosted whole, bound to its
+ * manifest's id.
  */
 
 const API = 'https://api.github.com';
@@ -74,6 +78,8 @@ export interface RepoResult {
   assistants?: number;
   /** plugins used whole, and those that are not (their skills stay items of their own) */
   plugins?: number;
+  /** Codeg extensions taken (HARNESS_EXTENSIONS is on) */
+  extensions?: number;
   loosePlugins?: number;
   created: number;
   updated: number;
@@ -269,7 +275,29 @@ export async function importRepo(
   // a skill inside another skill's folder is part of that skill
   const outermost = (dirs: string[]) => dirs.filter((d, _, all) => !all.some((o) => o !== d && (o === '' || d.startsWith(`${o}/`))));
   const skillFiles = blobs.filter((e) => /(^|\/)SKILL\.md$/.test(e.path));
-  const skillDirs = config.skills === false ? [] : outermost(skillFiles.filter((e) => within(e.path)).map((e) => e.path.replace(/\/?SKILL\.md$/, ''))).sort();
+  // Codeg extensions (extension.ts): every folder with a manifest at its root, while the switch is on. A
+  // folder that is one is not also a skill; one too big for an extension's package is not downloaded.
+  const extensionsOn = env.HARNESS_EXTENSIONS === 'on';
+  const extRootsFound = extensionRoots(paths).filter((r) => within(r ? `${r}/${EXTENSION_MANIFEST}` : EXTENSION_MANIFEST));
+  const extRejected = new Map<string, ExtensionProblem[]>();
+  const extRoots = extensionsOn
+    ? extRootsFound.filter((r) => {
+        const inside = blobs.filter((e) => r === '' || e.path.startsWith(`${r}/`));
+        const size = inside.reduce((n, e) => n + (e.size ?? 0), 0);
+        const problems: ExtensionProblem[] = [];
+        if (size > EXTENSION_LIMITS.packageBytes) problems.push({ code: 'too_large', detail: `${size} bytes; the limit is ${EXTENSION_LIMITS.packageBytes}` });
+        if (inside.length > EXTENSION_LIMITS.files) problems.push({ code: 'too_many_files', detail: `${inside.length} files; the limit is ${EXTENSION_LIMITS.files}` });
+        if (problems.length) extRejected.set(r, problems);
+        return !problems.length;
+      })
+    : [];
+  const extOf = (path: string) => extRoots.filter((r) => r === '' || path.startsWith(`${r}/`));
+  const skillDirs =
+    config.skills === false
+      ? []
+      : outermost(skillFiles.filter((e) => within(e.path)).map((e) => e.path.replace(/\/?SKILL\.md$/, '')))
+          .filter((d) => !(extensionsOn && extRootsFound.includes(d)))
+          .sort();
   const dirOf = (path: string) => skillDirs.find((d) => d === '' || path === d || path.startsWith(`${d}/`));
   // an agent inside any skill's folder is that skill's own, whether or not the skills are taken
   const assistantFiles = config.assistants
@@ -321,10 +349,11 @@ export async function importRepo(
   // assistants, and the license files above them
   const raw = new Map<string, RawFile[]>(skillDirs.map((d) => [d, []]));
   const pluginRaw = new Map<string, RawFile[]>(roots.map((r) => [r, []]));
+  const extRaw = new Map<string, RawFile[]>(extRoots.map((r) => [r, []]));
   const licenses = new Map<string, string>();
   const assistantData = new Map<string, Uint8Array>();
   const folderLicenses = new Map<string, string>();
-  if (skillDirs.length || assistantFiles.length || roots.length) {
+  if (skillDirs.length || assistantFiles.length || roots.length || extRoots.length) {
     const res = await fetch(`https://codeload.github.com/${repo.full_name}/tar.gz/${commit.sha}`, {
       headers: { 'User-Agent': 'spacering.net-harness' },
       signal: AbortSignal.timeout(120_000),
@@ -338,12 +367,15 @@ export async function importRepo(
         const path = strip(e.path);
         const dir = dirOf(path);
         const inPlugins = rootOf(path);
+        const inExtensions = extOf(path);
         if (e.type !== 'file' && e.type !== 'dir') {
           if (dir !== undefined) raw.get(dir)!.push({ path: path.slice(dir ? dir.length + 1 : 0), data: new Uint8Array(), type: e.type });
           for (const r of inPlugins) pluginRaw.get(r)!.push({ path: path.slice(r ? r.length + 1 : 0), data: new Uint8Array(), type: e.type });
+          // an extension's link is refused with it, as any package's is
+          for (const r of inExtensions) extRaw.get(r)!.push({ path: path.slice(r ? r.length + 1 : 0), data: new Uint8Array(), type: e.type });
           return false;
         }
-        if (dir === undefined && !inPlugins.length) return e.type === 'file' && (wanted.has(path) || (isLicense(path) && above.has(parentOf(path))));
+        if (dir === undefined && !inPlugins.length && !inExtensions.length) return e.type === 'file' && (wanted.has(path) || (isLicense(path) && above.has(parentOf(path))));
         return e.type === 'file';
       },
       (e, data) => {
@@ -351,6 +383,7 @@ export async function importRepo(
         const dir = dirOf(path);
         const executable = (e.mode & 0o111) !== 0;
         for (const r of rootOf(path)) pluginRaw.get(r)!.push({ path: path.slice(r ? r.length + 1 : 0), data, executable, type: 'file' });
+        for (const r of extOf(path)) extRaw.get(r)!.push({ path: path.slice(r ? r.length + 1 : 0), data, executable, type: 'file' });
         if (dir === undefined) {
           if (wanted.has(path)) assistantData.set(path, data);
           else if (isLicense(path) && above.has(parentOf(path))) {
@@ -528,6 +561,11 @@ export async function importRepo(
   result.plugins = runs.length;
   result.loosePlugins = loose.length;
 
+  // the extensions: each folder read whole, its manifest checked as Codeg checks it, the item bound to its id
+  const extensionInputs = extensionsOn ? await extensionVersions(db, repo, commit.sha, committedAt, extRoots, extRaw, { rules, hash, tags, repoLicense, publisher }, result) : [];
+  for (const [r, problems] of extRejected) result.rejected.push({ path: `extension:${r || '.'}`, errors: problems.map(problemText) });
+  result.extensions = extensionInputs.length;
+
   // a version for the rest: the tag on this commit, if any
   const unlabelled = [...inputs, ...assistants.inputs].filter((i) => !i.version);
   if (unlabelled.length) {
@@ -539,25 +577,31 @@ export async function importRepo(
   rankInputs([...inputs, ...assistants.inputs].filter((i) => !i.member));
   rankInputs([...inputs, ...assistants.inputs].filter((i) => i.member));
   rankInputs(pluginInputs);
+  rankInputs(extensionInputs);
 
   const saved = await saveVersions(env, inputs, until);
   result.created = saved.created;
   result.updated = saved.updated;
-  result.remaining = saved.remaining + (saved.remaining ? assistants.inputs.length + pluginInputs.length : 0);
+  result.remaining = saved.remaining + (saved.remaining ? assistants.inputs.length + pluginInputs.length + extensionInputs.length : 0);
   if (result.remaining) return result;
   // The assistants' copies inside this repository are told apart by the import itself, on every run:
   // its own items saved before hold no body against one another (one may be changing now)
   const savedAssistants = await saveVersions(env, assistants.inputs, until, prefix);
   result.created += savedAssistants.created;
   result.updated += savedAssistants.updated;
-  result.remaining = savedAssistants.remaining + (savedAssistants.remaining ? pluginInputs.length : 0);
+  result.remaining = savedAssistants.remaining + (savedAssistants.remaining ? pluginInputs.length + extensionInputs.length : 0);
   if (result.remaining) return result;
   const savedPlugins = await saveVersions(env, pluginInputs, until);
   result.created += savedPlugins.created;
   result.updated += savedPlugins.updated;
-  result.remaining = savedPlugins.remaining;
+  result.remaining = savedPlugins.remaining + (savedPlugins.remaining ? extensionInputs.length : 0);
   if (result.remaining) return result;
   for (const r of runs) r.version = savedPlugins.versions.get(r.key)!;
+  const savedExtensions = await saveVersions(env, extensionInputs, until);
+  result.created += savedExtensions.created;
+  result.updated += savedExtensions.updated;
+  result.remaining = savedExtensions.remaining;
+  if (result.remaining) return result;
 
   // a single plugin's releases, as a record beside its versions
   if (plugins.length === 1 && runs.length === 1) {
@@ -568,7 +612,10 @@ export async function importRepo(
 
   // skills and assistants that were in this repository before and are gone now: retired; a member that is
   // gone stays deleted (nothing to come back to), and no plugin holds it any more. Plugins go in the reconcile.
+  // An extension is gone only when its folder is: one whose new commit was refused keeps its last revision,
+  // and so does every one while the switch is off.
   const now = new Set([...inputs, ...assistants.inputs].map((i) => i.sourceKey));
+  for (const r of extRootsFound) now.add(`${prefix}${r}`);
   const { results: before } = await db
     .prepare("SELECT source_key, status, listed_reasons FROM items WHERE source_key >= ?1 AND source_key < ?2 AND status NOT IN ('retired', 'removed', 'draft') AND kind != 'plugin'")
     .bind(prefix, `${prefix}\u{10FFFF}`)
@@ -578,6 +625,88 @@ export async function importRepo(
   await markGone(db, gone.filter((b) => b.status === 'deleted' && b.listed_reasons.includes('"in_plugin"')).map((b) => b.source_key));
   result.run = { plugins: runs, loose };
   return result;
+}
+
+const problemText = (p: ExtensionProblem) => [p.code, p.path, p.detail].filter(Boolean).join(': ');
+
+/**
+ * The versions of a repository's extensions, each its folder as one package
+ * (extension.ts). An item is bound to its manifest's id when it is first
+ * made, and never to another: a later manifest naming another id is refused,
+ * as is one naming an id another item has, or whose publisher is not the
+ * repository's owner. A folder that is another kind of item here already is
+ * not taken. Refused ones go in `result.rejected`.
+ */
+async function extensionVersions(
+  db: D1Database,
+  repo: Repo,
+  sha: string,
+  committedAt: string,
+  roots: string[],
+  raw: Map<string, RawFile[]>,
+  ctx: Omit<ExtensionContext, 'key' | 'db' | 'dropped'>,
+  result: RepoResult,
+): Promise<VersionInput[]> {
+  const keyOf = (root: string) => `github:${repo.full_name.toLowerCase()}:${root}`;
+  const reject = (root: string, problems: ExtensionProblem[]) => result.rejected.push({ path: `extension:${root || '.'}`, errors: problems.map(problemText) });
+  // what each folder is here already, and the id it is bound to
+  const existing = new Map<string, { kind: string; extension_id: string | null }>();
+  for (let i = 0; i < roots.length; i += 90) {
+    const keys = roots.slice(i, i + 90).map(keyOf);
+    const { results } = await db
+      .prepare(`SELECT source_key, kind, extension_id FROM items WHERE source_key IN (${keys.map((_, n) => `?${n + 1}`).join(', ')})`)
+      .bind(...keys)
+      .all<{ source_key: string; kind: string; extension_id: string | null }>();
+    for (const r of results) existing.set(r.source_key, r);
+  }
+  const read: { root: string; files: PackageFile[]; dropped: { path: string; reason: string }[]; r: Awaited<ReturnType<typeof readExtension>> }[] = [];
+  for (const root of roots) {
+    const old = existing.get(keyOf(root));
+    if (old && old.kind !== 'extension') {
+      reject(root, [{ code: 'not_extension', detail: `the folder is a ${old.kind} here` }]);
+      continue;
+    }
+    const pkg = normalizeExtensionPackage(raw.get(root) ?? [], EXTENSION_LIMITS);
+    if (pkg.problems.length) {
+      reject(root, pkg.problems);
+      continue;
+    }
+    const r = await readExtension(root, pkg.files, ctx.publisher, old?.extension_id ?? null, EXTENSION_LIMITS);
+    if (r.problems.length || !r.descriptor) {
+      reject(root, r.problems);
+      continue;
+    }
+    read.push({ root, files: pkg.files, dropped: pkg.dropped, r });
+  }
+  // an id is one item's: bound to another item already, or claimed twice in this import (the first keeps it)
+  const ids = [...new Set(read.map((x) => x.r.descriptor!.id))];
+  const holders = new Map<string, string>();
+  for (let i = 0; i < ids.length; i += 90) {
+    const chunk = ids.slice(i, i + 90);
+    const { results } = await db
+      .prepare(`SELECT extension_id, source_key FROM items WHERE extension_id IN (${chunk.map((_, n) => `?${n + 1}`).join(', ')})`)
+      .bind(...chunk)
+      .all<{ extension_id: string; source_key: string }>();
+    for (const r of results) holders.set(r.extension_id, r.source_key);
+  }
+  const out: VersionInput[] = [];
+  for (const { root, files, dropped, r } of read) {
+    const key = keyOf(root);
+    const id = r.descriptor!.id;
+    const holder = holders.get(id);
+    if (holder !== undefined && holder !== key) {
+      reject(root, [{ code: 'id_taken', path: '/id', detail: `${id} is another item's` }]);
+      continue;
+    }
+    holders.set(id, key);
+    const input = await extensionInput(repo, sha, committedAt, r, files, { ...ctx, key, db, dropped });
+    if (!input) {
+      reject(root, [{ code: 'not_hosted', detail: 'its license does not let us hand out copies, or a credential was found in it' }]);
+      continue;
+    }
+    out.push(input);
+  }
+  return out;
 }
 
 /**

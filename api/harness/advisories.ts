@@ -26,16 +26,26 @@ export interface AdvisoryRow {
   note: string | null;
 }
 
-/** An advisory as the API gives it. */
+/** An advisory as the API gives it. A revisions list that does not read as one names them all (the stricter reading). */
 export function advisoryOf(row: AdvisoryRow): Advisory {
-  // NOT_IMPLEMENTED(S1)
-  throw new Error('NOT_IMPLEMENTED(S1)');
+  let revisions: number[] = [];
+  try {
+    const parsed = JSON.parse(row.revisions) as unknown;
+    if (Array.isArray(parsed)) revisions = parsed.filter((n): n is number => Number.isInteger(n) && n >= 1);
+  } catch {}
+  return {
+    id: row.id,
+    severity: row.severity,
+    action: row.action,
+    revisions,
+    summary: { ...(row.summary_en ? { en: row.summary_en } : {}), ...(row.summary_zh ? { zh: row.summary_zh } : {}) },
+    publishedAt: row.published_at,
+  };
 }
 
 /** Whether an advisory names a revision: it lists it, or lists none (all). */
 export function advisoryApplies(advisory: Advisory, revision: number): boolean {
-  // NOT_IMPLEMENTED(S1)
-  throw new Error('NOT_IMPLEMENTED(S1)');
+  return advisory.revisions.length === 0 || advisory.revisions.includes(revision);
 }
 
 /**
@@ -44,12 +54,23 @@ export function advisoryApplies(advisory: Advisory, revision: number): boolean {
  * ones are left out.
  */
 export async function advisoriesFor(db: D1Database, itemIds: string[]): Promise<Map<string, Advisory[]>> {
-  // NOT_IMPLEMENTED(S1)
-  throw new Error('NOT_IMPLEMENTED(S1)');
+  const out = new Map<string, Advisory[]>();
+  const ids = [...new Set(itemIds)];
+  if (!ids.length) return out;
+  // the list as one JSON parameter, as /resolve asks: a statement takes at most a hundred parameters
+  const { results } = await db
+    .prepare(
+      `SELECT id, item_id, severity, action, revisions, summary_en, summary_zh, published_at, published_by, withdrawn_at, note
+         FROM advisories WHERE withdrawn_at IS NULL AND item_id IN (SELECT value FROM json_each(?1))
+        ORDER BY published_at DESC, id DESC`,
+    )
+    .bind(JSON.stringify(ids))
+    .all<AdvisoryRow>();
+  for (const r of results) out.set(r.item_id, [...(out.get(r.item_id) ?? []), advisoryOf(r)]);
+  return out;
 }
 
 /** The advisories in force that name a revision of an item, for its install info. */
 export async function advisoriesForRevision(db: D1Database, itemId: string, revision: number): Promise<Advisory[]> {
-  // NOT_IMPLEMENTED(S1)
-  throw new Error('NOT_IMPLEMENTED(S1)');
+  return ((await advisoriesFor(db, [itemId])).get(itemId) ?? []).filter((a) => advisoryApplies(a, revision));
 }

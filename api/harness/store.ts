@@ -80,10 +80,10 @@ export interface VersionInput {
   /**
    * an extension's (kind 'extension', api/harness/extension.ts): the
    * manifest id the item is bound to (items.extension_id, set when the item
-   * is made, never changed), and the version's grant set as canonical JSON
-   * with its consent fingerprint (item_versions.grants, .consent_sha256).
-   * NOT_IMPLEMENTED(S1): not written yet; an extension input cannot be saved
-   * until it is (items' CHECK wants the id).
+   * is made, never changed: an existing item keeps the id it has, and the
+   * import refuses a manifest that names another), and the version's grant
+   * set as canonical JSON with its consent fingerprint (item_versions.grants,
+   * .consent_sha256).
    */
   extension?: { id: string; grants: string; consentSha256: string };
 }
@@ -375,13 +375,14 @@ async function saveChunk(env: Env, inputs: VersionInput[], result: SaveResult, c
             .prepare(
               `INSERT INTO items (id, publisher_id, name, kind, status, listed_reasons, title_en, title_zh, summary_en, summary_zh,
                                   source, source_key, repository_url, website_url, license, runtime, risk, latest_version_id, latest_revision,
-                                  repo_stars, quality, popularity, created_at, updated_at, version_at)
-               VALUES (?1, ?2, ?3, ?4, 'draft', '[]', ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, NULL, 0, ?16, ?17, 0, ?18, ?18, ?19)`,
+                                  repo_stars, quality, popularity, created_at, updated_at, version_at, extension_id)
+               VALUES (?1, ?2, ?3, ?4, 'draft', '[]', ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, NULL, 0, ?16, ?17, 0, ?18, ?18, ?19, ?20)`,
             )
             .bind(
               itemId, pub.id, name, input.kind, input.listing.title.en ?? null, input.listing.title.zh ?? null, input.listing.summary.en ?? null,
               input.listing.summary.zh ?? null, input.source, input.sourceKey, input.repositoryUrl ?? null, input.websiteUrl ?? null,
               input.license ?? null, input.runtime, input.risk, input.repoStars ?? null, input.checks.quality.score, now, input.versionAt,
+              input.extension?.id ?? null,
             ),
         );
         result.created++;
@@ -522,14 +523,14 @@ async function saveChunk(env: Env, inputs: VersionInput[], result: SaveResult, c
           .prepare(
             `INSERT INTO items (id, publisher_id, name, kind, status, listed_reasons, title_en, title_zh, summary_en, summary_zh,
                                 source, source_key, dedupe_key, repository_url, website_url, license, runtime, risk, latest_version_id,
-                                latest_revision, repo_stars, quality, popularity, created_at, updated_at, version_at, published_at, card, boost)
+                                latest_revision, repo_stars, quality, popularity, created_at, updated_at, version_at, published_at, card, boost, extension_id)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?24, ?25,
-                     CASE WHEN ?5 = 'public' THEN ?25 END, ?26, ?27)`,
+                     CASE WHEN ?5 = 'public' THEN ?25 END, ?26, ?27, ?28)`,
           )
           .bind(
             itemId, pub.id, name, input.kind, status, reasonsJson, title.en ?? null, title.zh ?? null, summary.en ?? null, summary.zh ?? null,
             input.source, input.sourceKey, input.dedupeKey ?? null, input.repositoryUrl ?? null, input.websiteUrl ?? null, input.license ?? null,
-            input.runtime, input.risk, versionId, revision, repoStars, quality, popularity, now, input.versionAt, card, boost,
+            input.runtime, input.risk, versionId, revision, repoStars, quality, popularity, now, input.versionAt, card, boost, input.extension?.id ?? null,
           ),
       );
       if (status === 'pending') group.push(event(db, itemId, versionId, status, null, now));
@@ -617,14 +618,15 @@ function versionStatement(
   return db
     .prepare(
       `INSERT INTO item_versions (id, item_id, revision, version, status, risk, content_sha256, archive_sha256, archive_size, file_count, files_size,
-                                  hosted, source_commit, source_url, metadata, permissions, checks, listing, packages, readme, excerpt, created_at, committed_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23)`,
+                                  hosted, source_commit, source_url, metadata, permissions, checks, listing, packages, readme, excerpt, created_at, committed_at,
+                                  grants, consent_sha256)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)`,
     )
     .bind(
       versionId, itemId, revision, input.version ?? null, status, input.risk, input.contentSha256, archive?.sha ?? null, archive?.size ?? null,
       fileRows.length, fileRows.reduce((n, f) => n + f.size, 0), input.hosted ? 1 : 0, input.sourceCommit ?? null, input.sourceUrl ?? null,
       json(input.metadata), json(input.permissions), json(input.checks), json(input.listing), json(input.packages), readmeKey,
-      excerpt, now, input.versionAt,
+      excerpt, now, input.versionAt, input.extension?.grants ?? null, input.extension?.consentSha256 ?? null,
     );
 }
 

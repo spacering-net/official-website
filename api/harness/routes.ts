@@ -3,7 +3,8 @@ import type { Context, Next } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { etag } from 'hono/etag';
 import { cacheKey, edgeCache, forCache, fromCache, HARNESS_TAG } from './cache';
-import { facetCounts, getItem, getPublisher, getReleases, getVersion, getVersions, KINDS, listItems, listTags, promptText, readmeKey, releaseNotesKey, resolveInstalled, SORTS } from './catalog';
+import { facetCounts, getItem, getPublisher, getReleases, getVersion, getVersions, kindsOn, listItems, listTags, promptText, readmeKey, releaseNotesKey, resolveInstalled, SORTS } from './catalog';
+import { extensionsConfig } from './extension';
 import { MEDIA_TYPES } from './importers/media';
 import { LIMITS } from './limits';
 import { PLUGIN_ADAPTERS } from './plugin';
@@ -79,8 +80,19 @@ harnessApi.openapi(
       .filter(([k]) => k.startsWith('runtime:') && !k.includes('@'))
       .map(([k, count]) => ({ id: k.slice('runtime:'.length), count }))
       .sort((a, b) => b.count - a.count);
+    // extensions: their own limits while the switch is on, nothing while it is off (D24)
+    const extensions = extensionsConfig(c.env);
     return c.json(
-      { limits: LIMITS, kinds: KINDS.filter((k) => k !== 'plugin' || c.env.HARNESS_PLUGINS === 'on'), sorts: [...SORTS], runtimes, tags, review: c.env.HARNESS_REVIEW === 'on' ? ('on' as const) : ('off' as const), plugins: { adapters: PLUGIN_ADAPTERS } },
+      {
+        limits: LIMITS,
+        kinds: kindsOn(c.env),
+        sorts: [...SORTS],
+        runtimes,
+        tags,
+        review: c.env.HARNESS_REVIEW === 'on' ? ('on' as const) : ('off' as const),
+        plugins: { adapters: PLUGIN_ADAPTERS },
+        ...(extensions ? { extensions } : {}),
+      },
       200,
     );
   },
@@ -361,7 +373,7 @@ harnessApi.doc31('/openapi.json', {
   info: {
     title: 'Harness API',
     version: '1',
-    description: 'Skills, MCP servers, prompts, assistants, connectors and plugins: browse, search and install. https://spacering.net/harness/',
+    description: 'Skills, MCP servers, prompts, assistants, connectors, plugins and Codeg extensions: browse, search and install. https://spacering.net/harness/',
   },
   servers: [{ url: '/api/harness/v1' }],
 });

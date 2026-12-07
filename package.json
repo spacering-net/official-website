@@ -31,6 +31,7 @@
   },
   "dependencies": {
     "@astrojs/cloudflare": "^14.3.4",
+    "@cfworker/json-schema": "^4.1.8",
     "@fontsource-variable/jost": "^5.3.0",
     "@fontsource/ibm-plex-mono": "^5.3.0",
     "@hono/zod-openapi": "^1.6.3",
