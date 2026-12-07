@@ -1,0 +1,12 @@
+{
+  "from": "/Users/xggz/work/ext-w0/src-tauri/crates/codeg-extension/schema",
+  "ref": null,
+  "commit": "beef119a6a47473b87b9c4342f868794d646fa65",
+  "dirty": true,
+  "copiedAt": "2026-12-07T12:05:58.866Z",
+  "files": {
+    "srn-fixtures.json": "fdc52677bde7b0c36831bc291a8769b39d1fb5920ab3b552612e13f12e90f708",
+    "tree-hash-vectors.json": "59129292fdd28eaa3edb77e88afd2c5b19476be65a529634f26cba79a930d21f",
+    "grants-vectors.json": "6f63732a0d1f953033b33ff9215a47afa283b6566e9f4b71a6302a0cc1a04a7c"
+  }
+}

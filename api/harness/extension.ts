@@ -97,8 +97,16 @@ export interface ExtensionRead {
   problems: ExtensionProblem[];
 }
 
-/** One entry of a package, as the tree hash takes it (tree_hash.rs TreeEntry). Harness keeps no links; the vectors have some. */
-export type TreeEntry = { type: 'file'; path: string; data: Uint8Array; executable: boolean } | { type: 'link'; path: string; target: string };
+/**
+ * One entry of a package, as the tree hash takes it (tree_hash.rs TreeEntry;
+ * the vectors' entry types). Harness keeps no links; the vectors have some. A
+ * directory adds no line, but an entry below a file or a link makes the
+ * package invalid.
+ */
+export type TreeEntry =
+  | { type: 'file'; path: string; data: Uint8Array; executable: boolean }
+  | { type: 'symlink'; path: string; target: string }
+  | { type: 'dir'; path: string };
 
 /** What the install dialog calls out (grants.rs HighImpact). */
 export type ExtensionHighImpact = 'runsCode' | 'answersPermissions' | 'rewritesPrompts' | 'addsAgentTools';
