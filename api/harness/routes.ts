@@ -74,7 +74,9 @@ harnessApi.openapi(
   }),
   async (c) => {
     const db = c.env.HARNESS_DB;
-    const [tags, counts] = await Promise.all([listTags(db), facetCounts(db)]);
+    // a kind whose switch is off is counted nowhere
+    const hide = hiddenKinds(c.env);
+    const [tags, counts] = await Promise.all([listTags(db, undefined, hide), facetCounts(db, hide)]);
     const runtimes = Object.entries(counts)
       // in all kinds ('runtime:node'), not within one ('runtime:node@skill')
       .filter(([k]) => k.startsWith('runtime:') && !k.includes('@'))

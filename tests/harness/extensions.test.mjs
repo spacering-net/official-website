@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { getItem, hiddenKinds, kindsOn, listItems } from '../../api/harness/catalog.ts';
+import { facetCounts, getItem, hiddenKinds, kindsOn, listItems, listTags } from '../../api/harness/catalog.ts';
 import {
   canonicalJson,
   codegTreeHash,
@@ -32,7 +32,8 @@ import {
 } from '../../api/harness/extension.ts';
 import { sha256, treeHash } from '../../api/harness/files.ts';
 import { importRepo } from '../../api/harness/importers/github.ts';
-import { EXTENSION_LIMITS, LIMITS } from '../../api/harness/limits.ts';
+import { EXTENSION_LIMITS, LIMITS, SERVED_EXTENSION_LIMITS } from '../../api/harness/limits.ts';
+import { recountFacets } from '../../api/harness/search.ts';
 import { MANIFEST_SCHEMA } from '../../api/harness/manifest-schema.ts';
 import { normalizePackage } from '../../api/harness/package.ts';
 import { harnessApi } from '../../api/harness/routes.ts';
@@ -526,7 +527,9 @@ test('an extension package is held to the extension limits, not the general ones
   // the general limits would refuse it
   assert.ok(normalizePackage(input, { stripWrapper: false }).errors.some((e) => e.code === 'too_many_files'));
   assert.deepEqual(normalizeExtensionPackage(input, EXTENSION_LIMITS).problems, []);
-  // and the extension limits are what /config gives Codeg
+  // as the import holds it, too (what /config gives Codeg)
+  assert.deepEqual(normalizeExtensionPackage(input, SERVED_EXTENSION_LIMITS).problems, []);
+  // the extension limits are Codeg's defaults
   assert.deepEqual({ ...EXTENSION_LIMITS }, SRN.defaultLimits);
   const small = { packageBytes: 100, runtimeBytes: 10, files: 3, panelSpecBytes: 10 };
   assert.deepEqual(normalizeExtensionPackage(input, small).problems.map((p) => p.code), ['too_large', 'too_many_files']);
@@ -733,13 +736,19 @@ test('srn-fixtures.json reads as the API answers', async () => {
     assert.deepEqual(got.installed.extension, p.versionStateExtension, p.name);
     assert.equal(got.kind, 'extension');
   }
-  // the extension limits as /config gives them are the defaults Codeg falls back to
-  assert.deepEqual((await config(e)).extensions, { limits: SRN.defaultLimits });
+  // the extension limits as /config gives them: what Harness imports, within the defaults Codeg falls back to
+  const { limits } = (await config(e)).extensions;
+  assert.deepEqual(Object.keys(limits).sort(), Object.keys(SRN.defaultLimits).sort());
+  for (const [k, v] of Object.entries(limits)) assert.ok(Number.isInteger(v) && v > 0 && v <= SRN.defaultLimits[k], k);
+  assert.equal(limits.files, SRN.defaultLimits.files);
+  assert.equal(limits.panelSpecBytes, SRN.defaultLimits.panelSpecBytes);
 });
 
 test('/config gives extensions.limits while extensions are on and leaves them out while off', async () => {
   const on = await config(apiEnv('on'));
-  assert.deepEqual(on.extensions, { limits: { ...EXTENSION_LIMITS } });
+  assert.deepEqual(on.extensions, { limits: { ...SERVED_EXTENSION_LIMITS } });
+  // what Harness can import now: a package with its zip in a Worker's memory
+  assert.equal(SERVED_EXTENSION_LIMITS.packageBytes, 24 * 1024 * 1024);
   // the general limits stay what they were
   assert.deepEqual(on.limits.files, LIMITS.files);
   const off = await config(apiEnv('off'));
@@ -810,13 +819,27 @@ test('with extensions switched off, the ones imported before are on no shelf and
   assert.deepEqual(hiddenKinds({ HARNESS_EXTENSIONS: 'on' }), []);
   const search = await listItems(e.HARNESS_DB, { q: 'dusk', hide: ['extension'] });
   assert.deepEqual(search.items, []);
+  assert.deepEqual((await listItems(e.HARNESS_DB, { q: 'dusk-theme', hide: ['extension'] })).items, []);
   assert.deepEqual((await listItems(e.HARNESS_DB, { q: 'dusk-theme' })).items.map((i) => i.ref), ['acme/dusk-theme']);
+  // nor counted: in all, per runtime, per tag, and in the totals a list tells
+  await recountFacets(e.HARNESS_DB);
+  const all = await facetCounts(e.HARNESS_DB);
+  const shown = await facetCounts(e.HARNESS_DB, ['extension']);
+  assert.equal(shown.all, all.all - all['kind:extension']);
+  assert.equal(shown['kind:extension'], undefined);
+  assert.equal(shown['runtime:none'] ?? 0, (all['runtime:none'] ?? 0) - (all['runtime:none@extension'] ?? 0));
+  assert.ok(Object.keys(shown).every((k) => !k.endsWith('@extension')));
+  const tags = await listTags(e.HARNESS_DB, undefined, ['extension']);
+  const tagsAll = await listTags(e.HARNESS_DB);
+  for (const t of tags) assert.ok(t.count <= tagsAll.find((x) => x.id === t.id).count);
+  assert.equal((await listItems(e.HARNESS_DB, { hide: ['extension'] })).approxTotal, 1);
+  assert.equal((await listItems(e.HARNESS_DB, {})).approxTotal, 2);
 });
 
 test('extensions bigger together than one import may hold are left out of it, and kept', async (t) => {
   const e = apiEnv();
   const gh = fakeGithub(t);
-  const big = (id) => ({ 'codeg-extension.json': JSON.stringify(manifest(id)), 'bin/blob': { text: 'x', size: 30 * 1024 * 1024 } });
+  const big = (id) => ({ 'codeg-extension.json': JSON.stringify(manifest(id)), 'bin/blob': { text: 'x', size: 20 * 1024 * 1024 } });
   const files = Object.fromEntries([...Object.entries(big('acme.one')).map(([p, v]) => [`a/${p}`, v]), ...Object.entries(big('acme.two')).map(([p, v]) => [`b/${p}`, v])]);
   gh.commit(files);
   const result = await run(e);

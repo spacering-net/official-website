@@ -1,7 +1,7 @@
 import { Validator, type OutputUnit, type Schema } from '@cfworker/json-schema';
 import { asText, sha256, type PackageFile } from './files';
 import type { Repo } from './importers/github';
-import { EXTENSION_LIMITS, licenseFromText, REDISTRIBUTABLE } from './limits';
+import { licenseFromText, REDISTRIBUTABLE, SERVED_EXTENSION_LIMITS } from './limits';
 import { MANIFEST_SCHEMA } from './manifest-schema';
 import { excerpt } from './markdown';
 import { listingOf, type Checks } from './model';
@@ -1388,11 +1388,11 @@ export async function extensionStateOf(db: D1Database, itemId: string, v: Extens
   return { consentSha256: v.consent_sha256 ?? '', approved: approved.has(v.revision) };
 }
 
-/** /config's `extensions`: the limits (limits.ts EXTENSION_LIMITS) while extensions are on, undefined while they are off. */
+/** /config's `extensions`: the limits (limits.ts SERVED_EXTENSION_LIMITS, what the import holds packages to) while extensions are on, undefined while they are off. */
 export function extensionsConfig(env: Env): ExtensionsConfig | undefined {
   if (env.HARNESS_EXTENSIONS !== 'on') return undefined;
   // minCodeg: told once the first Codeg with extensions is out
-  return { limits: { ...EXTENSION_LIMITS } };
+  return { limits: { ...SERVED_EXTENSION_LIMITS } };
 }
 
 /** What an extension's page shows, from its install info. */

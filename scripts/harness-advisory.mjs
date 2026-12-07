@@ -20,14 +20,20 @@
 import { execFileSync } from 'node:child_process';
 import { createInterface } from 'node:readline/promises';
 
+// options that take a value, and the rest: read in one pass, so a value (a note saying '--remote') is never a flag
 const VALUED = ['--severity', '--action', '--revisions', '--summary-en', '--summary-zh', '--note', '--withdraw'];
 const args = process.argv.slice(2);
-const flag = (name) => args.includes(name);
-const option = (name) => {
-  const i = args.indexOf(name);
-  return i >= 0 ? args[i + 1] : undefined;
-};
-const [ref] = args.filter((a, i) => !a.startsWith('--') && !VALUED.includes(args[i - 1]));
+const values = new Map();
+const flags = new Set();
+const positional = [];
+for (let i = 0; i < args.length; i++) {
+  if (VALUED.includes(args[i])) values.set(args[i], args[++i]);
+  else if (args[i].startsWith('--')) flags.add(args[i]);
+  else positional.push(args[i]);
+}
+const flag = (name) => flags.has(name);
+const option = (name) => values.get(name);
+const [ref] = positional;
 const usage = () => {
   console.error(
     [

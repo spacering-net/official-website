@@ -1,6 +1,6 @@
 import { asText, readTar, sha256, treeHash, type PackageFile } from '../files';
 import { EXTENSION_MANIFEST, extensionInput, extensionRoots, normalizeExtensionPackage, readExtension, type ExtensionContext, type ExtensionProblem } from '../extension';
-import { EXTENSION_LIMITS, licenseFromText, REDISTRIBUTABLE, spdx } from '../limits';
+import { licenseFromText, REDISTRIBUTABLE, SERVED_EXTENSION_LIMITS, spdx } from '../limits';
 import { excerpt, firstHeading, renderMarkdown } from '../markdown';
 import { listingOf, type Checks } from '../model';
 import { normalizePackage, type RawFile } from '../package';
@@ -35,10 +35,10 @@ const MAX_TARBALL = 200 * 1024 * 1024;
 /** nor the skills in it, together */
 const MAX_SKILLS_BYTES = 80 * 1024 * 1024;
 /**
- * nor its extensions, together: a Worker has 128 MB, and an extension's package is held whole with its zip
- * while it is saved. An extension over this (the extension limits allow 64 MiB) is not imported yet.
+ * nor what it holds with its extensions: a Worker has 128 MB, and an extension's package is held whole,
+ * while its zip is made, beside the skills (each package is kept to SERVED_EXTENSION_LIMITS, 24 MiB)
  */
-const MAX_EXTENSIONS_BYTES = 40 * 1024 * 1024;
+const MAX_HELD_WITH_EXTENSIONS = 40 * 1024 * 1024;
 
 export interface RepoConfig {
   /** only skills under these paths (default: anywhere in the repository) */
@@ -280,15 +280,16 @@ export async function importRepo(
   // a skill inside another skill's folder is part of that skill
   const outermost = (dirs: string[]) => dirs.filter((d, _, all) => !all.some((o) => o !== d && (o === '' || d.startsWith(`${o}/`))));
   const skillFiles = blobs.filter((e) => /(^|\/)SKILL\.md$/.test(e.path));
-  // Codeg extensions (extension.ts): every folder with a manifest at its root, while the switch is on. A
-  // folder that is one is not also a skill; one too big for an extension's package is not downloaded.
+  // Codeg extensions (extension.ts): every folder with a manifest at its root, taken while the switch is on. A
+  // folder that is one is never also a skill; one too big for an extension's package is not downloaded.
   const extensionsOn = env.HARNESS_EXTENSIONS === 'on';
   const extRootsFound = extensionRoots(paths).filter((r) => within(r ? `${r}/${EXTENSION_MANIFEST}` : EXTENSION_MANIFEST));
   const skillDirs =
     config.skills === false
       ? []
       : outermost(skillFiles.filter((e) => within(e.path)).map((e) => e.path.replace(/\/?SKILL\.md$/, '')))
-          .filter((d) => !(extensionsOn && extRootsFound.includes(d)))
+          // a folder with a codeg-extension.json is never a skill, whether or not extensions are taken
+          .filter((d) => !extRootsFound.includes(d))
           .sort();
   const dirOf = (path: string) => skillDirs.find((d) => d === '' || path === d || path.startsWith(`${d}/`));
   // an agent inside any skill's folder is that skill's own, whether or not the skills are taken
@@ -337,19 +338,19 @@ export async function importRepo(
   const bytes = blobs.filter((e) => dirOf(e.path) !== undefined || wanted.has(e.path) || rootOf(e.path).length > 0).reduce((n, e) => n + (e.size ?? 0), 0);
   if (bytes > MAX_SKILLS_BYTES) throw new Error(`${repo.full_name}: skills too large (${bytes} bytes)`);
 
-  // the extensions to read: each within the extension limits, by the sizes the tree lists, and together within
-  // what one import may hold (a package is in memory with its zip while it is saved; the skills' bytes count too)
+  // the extensions to read: each within the limits /config gives, by the sizes the tree lists, and together, with
+  // the skills, within what one import may hold (a package is in memory with its zip while it is saved)
   const extRejected = new Map<string, ExtensionProblem[]>();
-  let extBudget = Math.min(MAX_EXTENSIONS_BYTES, MAX_SKILLS_BYTES - bytes);
+  let extBudget = Math.min(SERVED_EXTENSION_LIMITS.packageBytes, MAX_HELD_WITH_EXTENSIONS - bytes);
   const extRoots = extensionsOn
     ? extRootsFound.filter((r) => {
         const inside = blobs.filter((e) => r === '' || e.path.startsWith(`${r}/`));
         const size = inside.reduce((n, e) => n + (e.size ?? 0), 0);
         const problems: ExtensionProblem[] = [];
-        if (size > EXTENSION_LIMITS.packageBytes) problems.push({ code: 'too_large', detail: `${size} bytes; the limit is ${EXTENSION_LIMITS.packageBytes}` });
-        if (inside.length > EXTENSION_LIMITS.files) problems.push({ code: 'too_many_files', detail: `${inside.length} files; the limit is ${EXTENSION_LIMITS.files}` });
+        if (size > SERVED_EXTENSION_LIMITS.packageBytes) problems.push({ code: 'too_large', detail: `${size} bytes; the limit is ${SERVED_EXTENSION_LIMITS.packageBytes}` });
+        if (inside.length > SERVED_EXTENSION_LIMITS.files) problems.push({ code: 'too_many_files', detail: `${inside.length} files; the limit is ${SERVED_EXTENSION_LIMITS.files}` });
         if (!problems.length && size > extBudget) {
-          problems.push({ code: 'import_too_large', detail: `${size} bytes is more than one import can read now (${Math.max(0, extBudget)} bytes left of ${MAX_EXTENSIONS_BYTES}); put it in a repository of its own` });
+          problems.push({ code: 'import_too_large', detail: `${size} bytes is more than this import can still hold (${Math.max(0, extBudget)} bytes); it is read by a later one when the repository holds less` });
         }
         if (problems.length) extRejected.set(r, problems);
         else extBudget -= size;
@@ -683,12 +684,12 @@ async function extensionVersions(
       reject(root, [{ code: 'not_extension', detail: `the folder is a ${old.kind} here` }]);
       continue;
     }
-    const pkg = normalizeExtensionPackage(raw.get(root) ?? [], EXTENSION_LIMITS);
+    const pkg = normalizeExtensionPackage(raw.get(root) ?? [], SERVED_EXTENSION_LIMITS);
     if (pkg.problems.length) {
       reject(root, pkg.problems);
       continue;
     }
-    const r = await readExtension(root, pkg.files, ctx.publisher, old?.extension_id ?? null, EXTENSION_LIMITS);
+    const r = await readExtension(root, pkg.files, ctx.publisher, old?.extension_id ?? null, SERVED_EXTENSION_LIMITS);
     if (r.problems.length || !r.descriptor) {
       reject(root, r.problems);
       continue;

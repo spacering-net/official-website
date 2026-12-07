@@ -173,13 +173,15 @@ export async function repairIndex(db: D1Database): Promise<number> {
 export async function searchIds(
   db: D1Database,
   q: string,
-  filter: { kind?: string; runtime?: string; tag?: string; publisherId?: string },
+  filter: { kind?: string; runtime?: string; tag?: string; publisherId?: string; hide?: string[] },
 ): Promise<{ id: string; relevance: number }[]> {
   const match = ftsQuery(q);
   if (!match) return [];
   const where = ['item_search MATCH ?1', "i.status = 'public'", "i.visibility = 'public'"];
   const binds: unknown[] = [match];
   if (filter.kind) where.push(`i.kind = ?${binds.push(filter.kind)}`);
+  // kinds whose switch is off (catalog.ts hiddenKinds), before the 200 are taken
+  for (const k of filter.hide ?? []) where.push(`i.kind != ?${binds.push(k)}`);
   if (filter.runtime) where.push(`i.runtime = ?${binds.push(filter.runtime)}`);
   if (filter.publisherId) where.push(`i.publisher_id = ?${binds.push(filter.publisherId)}`);
   if (filter.tag) where.push(`EXISTS (SELECT 1 FROM item_tags t WHERE t.item_id = i.id AND t.tag_id = ?${binds.push(filter.tag)})`);

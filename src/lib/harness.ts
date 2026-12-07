@@ -77,12 +77,8 @@ export async function loadBrowse(state: BrowseState, publisher?: string): Promis
   const db = env.HARNESS_DB;
   // with a kind chosen, the tags count within it
   const hide = hiddenKinds(env);
-  const [list, tags, counts] = await Promise.all([listItems(db, { ...state, q: state.q || undefined, publisher, hide }), listTags(db, state.kind), facetCounts(db)]);
-  // a kind whose switch is off is not counted on the shelves either
-  for (const k of hide) {
-    counts.all = Math.max(0, (counts.all ?? 0) - (counts[`kind:${k}`] ?? 0));
-    delete counts[`kind:${k}`];
-  }
+  // a kind whose switch is off is in no list and no count
+  const [list, tags, counts] = await Promise.all([listItems(db, { ...state, q: state.q || undefined, publisher, hide }), listTags(db, state.kind, hide), facetCounts(db, hide)]);
   return { list, tags, counts };
 }
 
