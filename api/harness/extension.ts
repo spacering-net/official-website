@@ -531,9 +531,13 @@ const sameValue = (a: unknown, b: unknown) => (typeof a === 'number' && typeof b
 const hasType = (type: SettingFieldPart['type'], v: unknown) =>
   type === 'string' ? typeof v === 'string' : type === 'number' ? typeof v === 'number' : type === 'integer' ? Number.isInteger(v) : typeof v === 'boolean';
 
+/** Setting keys Codeg's interface cannot carry (settings.rs RESERVED_SETTING_KEYS): compared exactly. */
+const RESERVED_SETTING_KEYS = new Set(['__proto__', 'constructor', 'prototype', '__TAURI_TO_IPC_KEY__']);
+
 /** What is inconsistent about a setting field (validate.rs setting_field_issues), as SettingFieldIssue's names. */
 function settingFieldIssues(f: SettingFieldPart): string[] {
   const issues: string[] = [];
+  if (RESERVED_SETTING_KEYS.has(f.key)) issues.push('keyReserved');
   const numeric = f.type === 'number' || f.type === 'integer';
   const allowed = f.enum ?? null;
   const hasDefault = f.default !== undefined && f.default !== null;

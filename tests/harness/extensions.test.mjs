@@ -467,6 +467,8 @@ test('every manifest Codeg takes is taken, every one it refuses is refused', () 
     ['invalid_setting_field', variant('manifest-full.json', (m) => (m.contributes.settings.fields[0].default = 'x'))],
     ['invalid_setting_field', variant('manifest-full.json', (m) => (m.contributes.settings.fields[1].default = 'c'))],
     ['invalid_setting_field', variant('manifest-full.json', (m) => (m.contributes.settings.fields[2].min = 200))],
+    ['invalid_setting_field', variant('manifest-full.json', (m) => (m.contributes.settings.fields[2].key = '__proto__'))],
+    ['invalid_setting_field', variant('manifest-full.json', (m) => (m.contributes.settings.fields[2].key = '__TAURI_TO_IPC_KEY__'))],
     ['tool_schema_not_object', variant('manifest-full.json', (m) => (m.contributes.tools[0].input = { type: 'string' }))],
     ['invalid_mcp_server', variant('manifest-full.json', (m) => (m.contributes.mcp[0].env = { CODEG_TOKEN: 'x' }))],
     ['invalid_mcp_server', variant('manifest-full.json', (m) => (m.contributes.mcp[0].env = { LINEAR_TOKEN: '${setting:nope}' }))],
