@@ -235,7 +235,12 @@ export interface ListQuery {
   sort?: Sort;
   cursor?: string;
   limit?: number;
+  /** kinds whose switch is off (hiddenKinds): left out of browsing, search and counts */
+  hide?: ItemKind[];
 }
+
+/** The kinds the shelves leave out now: those whose switch is off (the plugin switch has its own reconcile). */
+export const hiddenKinds = (env: { HARNESS_EXTENSIONS?: string }): ItemKind[] => (env.HARNESS_EXTENSIONS === 'on' ? [] : ['extension']);
 
 const ORDER: Record<Sort, { column: string; key: 'popularity' | 'published_at' | 'version_at' }> = {
   popular: { column: 'i.popularity', key: 'popularity' },
@@ -263,6 +268,7 @@ async function browse(db: D1Database, query: ListQuery, publisherId: string | un
   const where = ["i.status = 'public'", "i.visibility = 'public'"];
   const binds: unknown[] = [];
   if (query.kind) where.push(`i.kind = ?${binds.push(query.kind)}`);
+  for (const k of query.hide ?? []) where.push(`i.kind != ?${binds.push(k)}`);
   if (query.runtime) where.push(`i.runtime = ?${binds.push(query.runtime)}`);
   if (publisherId) where.push(`i.publisher_id = ?${binds.push(publisherId)}`);
   if (query.tag) where.push(`EXISTS (SELECT 1 FROM item_tags t WHERE t.item_id = i.id AND t.tag_id = ?${binds.push(query.tag)})`);
@@ -287,8 +293,20 @@ async function facetCount(db: D1Database, query: ListQuery, publisherId: string 
   const dims = [query.runtime && facetKey('runtime', query.runtime, query.kind), query.tag && facetKey('tag', query.tag, query.kind)].filter(Boolean) as string[];
   if (publisherId || dims.length > 1) return null;
   const key = dims[0] ?? (query.kind ? `kind:${query.kind}` : 'all');
+  // the facets count every kind: a hidden kind has none, its items come off the total, and a facet across kinds is not told
+  if (query.kind && (query.hide ?? []).includes(query.kind)) return 0;
+  const hidden = query.kind ? [] : (query.hide ?? []);
+  if (hidden.length && dims.length) return null;
   const row = await db.prepare('SELECT count FROM facets WHERE key = ?1').bind(key).first<{ count: number }>();
-  return row?.count ?? 0;
+  let count = row?.count ?? 0;
+  if (hidden.length && !query.kind) {
+    const { results } = await db
+      .prepare(`SELECT count FROM facets WHERE key IN (${marks(hidden.length)})`)
+      .bind(...hidden.map((k) => `kind:${k}`))
+      .all<{ count: number }>();
+    count -= results.reduce((n, r) => n + r.count, 0);
+  }
+  return Math.max(0, count);
 }
 
 async function search(db: D1Database, q: string, query: ListQuery, publisherId: string | undefined, limit: number): Promise<ItemList> {
@@ -303,7 +321,8 @@ async function search(db: D1Database, q: string, query: ListQuery, publisherId: 
       .prepare(`SELECT ${COLUMNS} FROM ${FROM} WHERE i.id IN (${marks(chunk.length)}) AND i.status IN ('public', 'listed') AND i.visibility = 'public'`)
       .bind(...chunk)
       .all<Row>();
-    for (const r of results) rows.set(r.id, r);
+    // (a kind whose switch is off is found by none)
+    for (const r of results) if (!(query.hide ?? []).includes(r.kind)) rows.set(r.id, r);
   }
   // relevance first, then trust and popularity: stars, a careful description, a pick or a verified publisher
   const top = Math.max(1, ...hits.map((h) => h.relevance));

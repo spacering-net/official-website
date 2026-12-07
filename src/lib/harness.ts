@@ -9,6 +9,7 @@ import {
   getPublisher,
   getReleases,
   getVersions,
+  hiddenKinds,
   KINDS,
   listItems,
   listTags,
@@ -75,7 +76,13 @@ export function withQuery(path: string, state: BrowseState, change: Partial<Reco
 export async function loadBrowse(state: BrowseState, publisher?: string): Promise<{ list: ItemList; tags: TagInfo[]; counts: Record<string, number> }> {
   const db = env.HARNESS_DB;
   // with a kind chosen, the tags count within it
-  const [list, tags, counts] = await Promise.all([listItems(db, { ...state, q: state.q || undefined, publisher }), listTags(db, state.kind), facetCounts(db)]);
+  const hide = hiddenKinds(env);
+  const [list, tags, counts] = await Promise.all([listItems(db, { ...state, q: state.q || undefined, publisher, hide }), listTags(db, state.kind), facetCounts(db)]);
+  // a kind whose switch is off is not counted on the shelves either
+  for (const k of hide) {
+    counts.all = Math.max(0, (counts.all ?? 0) - (counts[`kind:${k}`] ?? 0));
+    delete counts[`kind:${k}`];
+  }
   return { list, tags, counts };
 }
 
@@ -152,7 +159,10 @@ export async function loadPublisherKinds(handle: string): Promise<Record<string,
     .bind(handle.toLowerCase())
     .all<{ kind: string; n: number }>();
   const counts: Record<string, number> = { all: 0 };
+  const hide: string[] = hiddenKinds(env);
   for (const r of results) {
+    // a kind whose switch is off is on no shelf
+    if (hide.includes(r.kind)) continue;
     counts[`kind:${r.kind}`] = r.n;
     counts.all += r.n;
   }

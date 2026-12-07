@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { getItem, kindsOn } from '../../api/harness/catalog.ts';
+import { getItem, hiddenKinds, kindsOn, listItems } from '../../api/harness/catalog.ts';
 import {
   canonicalJson,
   codegTreeHash,
@@ -138,7 +138,7 @@ function fakeGithub(t, name = 'acme/linear', { license = 'MIT' } = {}) {
     }
     if (u.startsWith(`${api}/git/trees/`)) {
       const c = byRef(u.slice(`${api}/git/trees/`.length).split('?')[0]);
-      const tree = Object.entries(c.files).map(([path, v]) => ({ path, type: 'blob', size: typeof v === 'string' ? v.length : (v.text ?? '').length, mode: v.link !== undefined ? '120000' : '100644' }));
+      const tree = Object.entries(c.files).map(([path, v]) => ({ path, type: 'blob', size: typeof v === 'string' ? v.length : (v.size ?? (v.text ?? '').length), mode: v.link !== undefined ? '120000' : '100644' }));
       return Response.json({ truncated: false, tree });
     }
     if (u === `${api}/releases/latest`) return new Response('', { status: 404 });
@@ -763,6 +763,66 @@ test('the extension kind is on the shelves and in /config kinds only while exten
   const on = apiEnv('on');
   await run(on);
   assert.equal(rows(on, "SELECT count(*) AS n FROM items WHERE kind = 'extension'")[0].n, 1);
+});
+
+// ---------------------------------------------------------------------------
+// what review asked for (Codex, round 1)
+
+test('an extension item keeps its kind and id: no version of another kind or id is saved under it', async () => {
+  const e = apiEnv();
+  await saveVersions(e, [extInput()]);
+  const before = itemOf(e, 'someone.board');
+  // the same folder read as a skill (the switch off, a SKILL.md in it), or as an extension with another id
+  const skill = await saveVersions(e, [versionInput({ sourceKey: 'github:someone/exts:board', name: 'board', contentSha256: 'c9' })]);
+  assert.deepEqual(skill.refused, ['github:someone/exts:board']);
+  const other = await saveVersions(e, [extInput({ contentSha256: 'c9', extension: { id: 'someone.other', grants: '{"format":1}', consentSha256: 'd'.repeat(64) } })]);
+  assert.deepEqual(other.refused, ['github:someone/exts:board']);
+  const after = itemOf(e, 'someone.board');
+  assert.equal(after.kind, 'extension');
+  assert.equal(after.latest_revision, before.latest_revision);
+  assert.equal(rows(e, 'SELECT count(*) AS n FROM item_versions WHERE item_id = ?', before.id)[0].n, 1);
+  // and an extension's version never goes in under an item of another kind
+  await saveVersions(e, [versionInput()]);
+  const under = await saveVersions(e, [extInput({ sourceKey: versionInput().sourceKey, name: 'pdf-forms', extension: { id: 'someone.pdf-forms', grants: '{"format":1}', consentSha256: 'd'.repeat(64) } })]);
+  assert.deepEqual(under.refused, [versionInput().sourceKey]);
+  assert.equal(itemOf(e, 'someone.pdf-forms'), undefined);
+});
+
+test("an extension whose own license file is not one we can name is not hosted, whatever the repository's is", async () => {
+  const e = apiEnv();
+  const files = [...filesOf(pkg('declarative-extension')), { path: 'LICENSE', data: enc.encode('Copyright ACME. All rights reserved.\n'), executable: false }];
+  const read = await readExtension('', files, ACME, null, EXTENSION_LIMITS);
+  assert.deepEqual(read.problems, []);
+  const ctx = { rules: [], hash: 'rules', tags: await loadTags(e.HARNESS_DB), repoLicense: 'MIT', publisher: ACME, key: 'github:acme/linear:', db: e.HARNESS_DB };
+  assert.equal(await extensionInput(REPO, 'a'.repeat(40), '2026-12-01T00:00:00Z', read, files, ctx), null);
+  // without a license file of its own, the repository's counts
+  assert.ok(await extensionInput(REPO, 'a'.repeat(40), '2026-12-01T00:00:00Z', read, files.slice(0, -1), ctx));
+});
+
+test('with extensions switched off, the ones imported before are on no shelf and in no search', async () => {
+  const e = apiEnv('off');
+  await saveVersions(e, [await fixtureInput(e, 'declarative-extension'), versionInput()]);
+  const refs = async (flag, query = '') => (await (await harnessApi.request(`/items${query}`, {}, { ...e, HARNESS_EXTENSIONS: flag })).json()).items.map((i) => i.ref);
+  assert.deepEqual(await refs('off'), ['someone/pdf-forms']);
+  assert.deepEqual(await refs('off', '?kind=extension'), []);
+  assert.deepEqual((await refs('on')).sort(), ['acme/dusk-theme', 'someone/pdf-forms']);
+  assert.deepEqual(hiddenKinds({ HARNESS_EXTENSIONS: 'off' }), ['extension']);
+  assert.deepEqual(hiddenKinds({ HARNESS_EXTENSIONS: 'on' }), []);
+  const search = await listItems(e.HARNESS_DB, { q: 'dusk', hide: ['extension'] });
+  assert.deepEqual(search.items, []);
+  assert.deepEqual((await listItems(e.HARNESS_DB, { q: 'dusk-theme' })).items.map((i) => i.ref), ['acme/dusk-theme']);
+});
+
+test('extensions bigger together than one import may hold are left out of it, and kept', async (t) => {
+  const e = apiEnv();
+  const gh = fakeGithub(t);
+  const big = (id) => ({ 'codeg-extension.json': JSON.stringify(manifest(id)), 'bin/blob': { text: 'x', size: 30 * 1024 * 1024 } });
+  const files = Object.fromEntries([...Object.entries(big('acme.one')).map(([p, v]) => [`a/${p}`, v]), ...Object.entries(big('acme.two')).map(([p, v]) => [`b/${p}`, v])]);
+  gh.commit(files);
+  const result = await run(e);
+  assert.deepEqual(rejected(result, 'a'), []);
+  assert.match(rejected(result, 'b').join('\n'), /import_too_large/);
+  assert.equal(result.extensions, 1);
 });
 
 // ---------------------------------------------------------------------------

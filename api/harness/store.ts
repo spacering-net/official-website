@@ -94,6 +94,13 @@ export interface SaveResult {
   unchanged: number;
   /** inputs not reached before the deadline, left for the next run */
   remaining: number;
+  /**
+   * source keys not saved because they would change what an extension item is
+   * (a version of another kind for it, or one bound to another id; an
+   * extension's version for an item of another kind): an item's kind and its
+   * extension id never change
+   */
+  refused?: string[];
   /** new versions, by source key; for staged inputs, the version each stands for, new or not */
   versions: Map<string, string>;
 }
@@ -180,6 +187,7 @@ interface ItemRow {
   boost: number;
   dedupe_key: string | null;
   content_sha256: string | null;
+  extension_id: string | null;
 }
 
 /**
@@ -233,7 +241,7 @@ async function saveChunk(env: Env, inputs: VersionInput[], result: SaveResult, c
   const { results: itemRows } = await db
     .prepare(
       `SELECT i.id, i.kind, i.latest_version_id, i.covered_by, i.publisher_id, i.name, i.status, i.listed_reasons, i.latest_revision, i.source_key, i.published_at,
-              i.quality, i.repo_stars, i.popularity, i.featured, i.card, i.boost, i.dedupe_key, v.content_sha256
+              i.quality, i.repo_stars, i.popularity, i.featured, i.card, i.boost, i.dedupe_key, v.content_sha256, i.extension_id
          FROM items i LEFT JOIN item_versions v ON v.id = i.latest_version_id
         WHERE i.source_key IN (${marks(keys.length)})`,
     )
@@ -345,6 +353,13 @@ async function saveChunk(env: Env, inputs: VersionInput[], result: SaveResult, c
     }
 
     const old = existing.get(input.sourceKey);
+    // an extension item stays what it is, bound to its id: no version of another kind (or another id) goes in
+    // under it, and an extension's version never goes in under an item of another kind
+    if (old && (old.kind === 'extension' || input.kind === 'extension') && (old.kind !== input.kind || (input.extension?.id ?? null) !== old.extension_id)) {
+      (result.refused ??= []).push(input.sourceKey);
+      if (group.length) groups.push(group);
+      continue;
+    }
     if (input.staged) {
       // a plugin's version: compared with the one readers see, and with the newest staged one (the same
       // import, run again after a deadline), never with an older one; it goes in as the next revision

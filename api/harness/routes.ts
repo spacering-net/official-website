@@ -3,7 +3,7 @@ import type { Context, Next } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { etag } from 'hono/etag';
 import { cacheKey, edgeCache, forCache, fromCache, HARNESS_TAG } from './cache';
-import { facetCounts, getItem, getPublisher, getReleases, getVersion, getVersions, kindsOn, listItems, listTags, promptText, readmeKey, releaseNotesKey, resolveInstalled, SORTS } from './catalog';
+import { facetCounts, getItem, getPublisher, getReleases, getVersion, getVersions, hiddenKinds, kindsOn, listItems, listTags, promptText, readmeKey, releaseNotesKey, resolveInstalled, SORTS } from './catalog';
 import { extensionsConfig } from './extension';
 import { MEDIA_TYPES } from './importers/media';
 import { LIMITS } from './limits';
@@ -119,7 +119,8 @@ harnessApi.openapi(
     },
     responses: { 200: json(S.ItemList, 'A page of items') },
   }),
-  async (c) => c.json(await listItems(c.env.HARNESS_DB, c.req.valid('query')), 200),
+  // a kind whose switch is off is on no shelf
+  async (c) => c.json(await listItems(c.env.HARNESS_DB, { ...c.req.valid('query'), hide: hiddenKinds(c.env) }), 200),
 );
 
 harnessApi.openapi(

@@ -374,13 +374,15 @@ function newerCodeg(m: Record<string, unknown>): ExtensionProblem[] {
 
 /**
  * The manifest as Codeg reads it, where its schema says less than Codeg
- * takes: an agent archive's `url` is read as `archive` (contributes.rs
- * BinaryArtifact's alias), and an MCP server's agent list may name an agent
- * twice (McpAgents takes any list; the grant set has each once). A copy; the
- * value is left as it is.
+ * takes (CCR S1-1): an agent archive's `url` is read as `archive`
+ * (contributes.rs BinaryArtifact's alias), and the capabilities and an MCP
+ * server's agent list may name one twice (Codeg reads the first into a set
+ * and takes any list; the grant set has each once). A copy; the value is
+ * left as it is.
  */
 function withAliases(m: Record<string, unknown>): Record<string, unknown> {
   const copy = structuredClone(m);
+  if (Array.isArray(copy.capabilities)) copy.capabilities = [...new Set(copy.capabilities)];
   const servers = isObject(copy.contributes) ? copy.contributes.mcp : undefined;
   if (Array.isArray(servers)) {
     for (const server of servers) if (isObject(server) && Array.isArray(server.agents)) server.agents = [...new Set(server.agents)];
@@ -1254,7 +1256,9 @@ function localized(text: Record<string, string> | null | undefined): Localized {
 export async function extensionInput(repo: Repo, sha: string, committedAt: string, read: ExtensionRead, files: PackageFile[], ctx: ExtensionContext): Promise<VersionInput | null> {
   const d = read.descriptor;
   if (!d || !read.grants || !read.grantsJson || !read.contentSha256 || !read.consentSha256 || read.problems.length) return null;
-  const license = files.map((f) => (/^LICEN[CS]E(\.(md|txt))?$/i.test(f.path) ? licenseFromText(asText(f.data) ?? '') : null)).find(Boolean) ?? ctx.repoLicense;
+  // its own license file, when it has one, decides: one we cannot name keeps it out, whatever the repository's is
+  const own = files.filter((f) => /^LICEN[CS]E(\.(md|txt))?$/i.test(f.path));
+  const license = own.length ? (own.map((f) => licenseFromText(asText(f.data) ?? '')).find(Boolean) ?? null) : ctx.repoLicense;
   if (!license || !REDISTRIBUTABLE.has(license)) return null;
   // a package with an author's credentials in it is not kept here at all
   const secrets = files.flatMap((f) => {

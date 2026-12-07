@@ -5,13 +5,13 @@
 // writes the advisory, and with --remove or --block also takes the item or the revisions down.
 //
 //   pnpm harness:advisory <publisher>/<name> --severity low|medium|high --action notify|disable|remove
-//                         [--revisions 3,4] --summary-en "…" [--summary-zh "…"] [--note "…"] [--local] [--yes]
+//                         [--revisions 3,4] --summary-en "…" [--summary-zh "…"] [--note "…"] [--remote] [--yes]
 //                         [--block]   also block the revisions named (item_versions.status 'blocked')
 //                         [--remove]  also take the item down (items.status 'removed')
-//   pnpm harness:advisory <publisher>/<name> --list [--local]
-//   pnpm harness:advisory --withdraw <advisory id> [--local] [--yes]
+//   pnpm harness:advisory <publisher>/<name> --list [--remote]
+//   pnpm harness:advisory --withdraw <advisory id> [--remote] [--yes]
 //
-// --local works on the local D1 (wrangler's), otherwise on production's. Statements go through
+// It works on the local D1 (wrangler's) unless --remote names production's. Statements go through
 // `npx wrangler d1 execute HARNESS_DB --local|--remote --json -c wrangler.jsonc --command <sql>`, as
 // scripts/harness-approve-exec.mjs does; every change is also written to moderation_events.
 //
@@ -32,14 +32,17 @@ const usage = () => {
   console.error(
     [
       'usage: pnpm harness:advisory <publisher>/<name> --severity low|medium|high --action notify|disable|remove',
-      '                             [--revisions 3,4] --summary-en "…" [--summary-zh "…"] [--note "…"] [--block] [--remove] [--local] [--yes]',
-      '       pnpm harness:advisory <publisher>/<name> --list [--local]',
-      '       pnpm harness:advisory --withdraw <advisory id> [--local] [--yes]',
+      '                             [--revisions 3,4] --summary-en "…" [--summary-zh "…"] [--note "…"] [--block] [--remove] [--remote] [--yes]',
+      '       pnpm harness:advisory <publisher>/<name> --list [--remote]',
+      '       pnpm harness:advisory --withdraw <advisory id> [--remote] [--yes]',
     ].join('\n'),
   );
   process.exit(2);
 };
-const where = flag('--local') ? '--local' : '--remote';
+// production only when asked for by name
+if (flag('--local') && flag('--remote')) usage();
+const where = flag('--remote') ? '--remote' : '--local';
+if (where === '--remote') console.log('on production (--remote)');
 const quote = (s) => (s === null || s === undefined ? 'NULL' : `'${String(s).replace(/'/g, "''")}'`);
 
 function d1(sql) {

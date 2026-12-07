@@ -34,6 +34,11 @@ const API = 'https://api.github.com';
 const MAX_TARBALL = 200 * 1024 * 1024;
 /** nor the skills in it, together */
 const MAX_SKILLS_BYTES = 80 * 1024 * 1024;
+/**
+ * nor its extensions, together: a Worker has 128 MB, and an extension's package is held whole with its zip
+ * while it is saved. An extension over this (the extension limits allow 64 MiB) is not imported yet.
+ */
+const MAX_EXTENSIONS_BYTES = 40 * 1024 * 1024;
 
 export interface RepoConfig {
   /** only skills under these paths (default: anywhere in the repository) */
@@ -279,19 +284,6 @@ export async function importRepo(
   // folder that is one is not also a skill; one too big for an extension's package is not downloaded.
   const extensionsOn = env.HARNESS_EXTENSIONS === 'on';
   const extRootsFound = extensionRoots(paths).filter((r) => within(r ? `${r}/${EXTENSION_MANIFEST}` : EXTENSION_MANIFEST));
-  const extRejected = new Map<string, ExtensionProblem[]>();
-  const extRoots = extensionsOn
-    ? extRootsFound.filter((r) => {
-        const inside = blobs.filter((e) => r === '' || e.path.startsWith(`${r}/`));
-        const size = inside.reduce((n, e) => n + (e.size ?? 0), 0);
-        const problems: ExtensionProblem[] = [];
-        if (size > EXTENSION_LIMITS.packageBytes) problems.push({ code: 'too_large', detail: `${size} bytes; the limit is ${EXTENSION_LIMITS.packageBytes}` });
-        if (inside.length > EXTENSION_LIMITS.files) problems.push({ code: 'too_many_files', detail: `${inside.length} files; the limit is ${EXTENSION_LIMITS.files}` });
-        if (problems.length) extRejected.set(r, problems);
-        return !problems.length;
-      })
-    : [];
-  const extOf = (path: string) => extRoots.filter((r) => r === '' || path.startsWith(`${r}/`));
   const skillDirs =
     config.skills === false
       ? []
@@ -344,6 +336,27 @@ export async function importRepo(
   const isLicense = (path: string) => /^LICEN[CS]E(\.(md|txt))?$/i.test(path.slice(path.lastIndexOf('/') + 1));
   const bytes = blobs.filter((e) => dirOf(e.path) !== undefined || wanted.has(e.path) || rootOf(e.path).length > 0).reduce((n, e) => n + (e.size ?? 0), 0);
   if (bytes > MAX_SKILLS_BYTES) throw new Error(`${repo.full_name}: skills too large (${bytes} bytes)`);
+
+  // the extensions to read: each within the extension limits, by the sizes the tree lists, and together within
+  // what one import may hold (a package is in memory with its zip while it is saved; the skills' bytes count too)
+  const extRejected = new Map<string, ExtensionProblem[]>();
+  let extBudget = Math.min(MAX_EXTENSIONS_BYTES, MAX_SKILLS_BYTES - bytes);
+  const extRoots = extensionsOn
+    ? extRootsFound.filter((r) => {
+        const inside = blobs.filter((e) => r === '' || e.path.startsWith(`${r}/`));
+        const size = inside.reduce((n, e) => n + (e.size ?? 0), 0);
+        const problems: ExtensionProblem[] = [];
+        if (size > EXTENSION_LIMITS.packageBytes) problems.push({ code: 'too_large', detail: `${size} bytes; the limit is ${EXTENSION_LIMITS.packageBytes}` });
+        if (inside.length > EXTENSION_LIMITS.files) problems.push({ code: 'too_many_files', detail: `${inside.length} files; the limit is ${EXTENSION_LIMITS.files}` });
+        if (!problems.length && size > extBudget) {
+          problems.push({ code: 'import_too_large', detail: `${size} bytes is more than one import can read now (${Math.max(0, extBudget)} bytes left of ${MAX_EXTENSIONS_BYTES}); put it in a repository of its own` });
+        }
+        if (problems.length) extRejected.set(r, problems);
+        else extBudget -= size;
+        return !problems.length;
+      })
+    : [];
+  const extOf = (path: string) => extRoots.filter((r) => r === '' || path.startsWith(`${r}/`));
 
   // one download: the commit's tarball, keeping only files inside skill folders and plugins, the
   // assistants, and the license files above them
@@ -598,6 +611,10 @@ export async function importRepo(
   if (result.remaining) return result;
   for (const r of runs) r.version = savedPlugins.versions.get(r.key)!;
   const savedExtensions = await saveVersions(env, extensionInputs, until);
+  // what would have changed an extension item's kind or id (store.ts): told, not saved
+  for (const key of [...(saved.refused ?? []), ...(savedAssistants.refused ?? []), ...(savedPlugins.refused ?? []), ...(savedExtensions.refused ?? [])]) {
+    result.rejected.push({ path: key, errors: ['kind_or_extension_id_fixed'] });
+  }
   result.created += savedExtensions.created;
   result.updated += savedExtensions.updated;
   result.remaining = savedExtensions.remaining;
