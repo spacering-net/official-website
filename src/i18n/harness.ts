@@ -18,8 +18,8 @@ export interface HarnessDict {
   withPlugins: string;
   count: (n: number) => string;
   search: { label: string; placeholder: string; submit: string; results: (n: number, q: string) => string; none: string; noneHint: string; clear: string };
-  kinds: Record<'all' | 'skill' | 'mcp' | 'prompt' | 'assistant' | 'connector' | 'plugin', string>;
-  kind: Record<'skill' | 'mcp' | 'prompt' | 'assistant' | 'connector' | 'plugin', string>;
+  kinds: Record<'all' | 'skill' | 'mcp' | 'prompt' | 'assistant' | 'connector' | 'plugin' | 'extension', string>;
+  kind: Record<'skill' | 'mcp' | 'prompt' | 'assistant' | 'connector' | 'plugin' | 'extension', string>;
   sort: { label: string; popular: string; new: string; updated: string };
   /** `apply`: sends the runtime list's form, where scripts do not apply a choice at once */
   runtime: { label: string; any: string; apply: string; names: Record<string, string> };
@@ -252,8 +252,8 @@ export const harnessDicts: Record<Lang, HarnessDict> = {
       noneHint: 'Try fewer words, another language, or a name such as anthropics/pdf.',
       clear: 'Clear',
     },
-    kinds: { all: 'All', skill: 'Skills', mcp: 'MCP servers', prompt: 'Prompts', assistant: 'Assistants', connector: 'Connectors', plugin: 'Plugins' },
-    kind: { skill: 'Skill', mcp: 'MCP', prompt: 'Prompt', assistant: 'Assistant', connector: 'Connector', plugin: 'Plugin' },
+    kinds: { all: 'All', skill: 'Skills', mcp: 'MCP servers', prompt: 'Prompts', assistant: 'Assistants', connector: 'Connectors', plugin: 'Plugins', extension: 'Extensions' },
+    kind: { skill: 'Skill', mcp: 'MCP', prompt: 'Prompt', assistant: 'Assistant', connector: 'Connector', plugin: 'Plugin', extension: 'Extension' },
     sort: { label: 'Sort', popular: 'Popular', new: 'New', updated: 'Updated' },
     runtime: { label: 'Runs on', any: 'Any', apply: 'Apply', names: runtimes.en },
     tags: { label: 'Tags', all: 'All tags' },
@@ -542,8 +542,8 @@ export const harnessDicts: Record<Lang, HarnessDict> = {
       noneHint: '试试少几个词、换种语言，或者直接输入名字，例如 anthropics/pdf。',
       clear: '清除',
     },
-    kinds: { all: '全部', skill: '技能', mcp: 'MCP 服务', prompt: '提示词', assistant: '助手', connector: '连接器', plugin: '插件' },
-    kind: { skill: '技能', mcp: 'MCP', prompt: '提示词', assistant: '助手', connector: '连接器', plugin: '插件' },
+    kinds: { all: '全部', skill: '技能', mcp: 'MCP 服务', prompt: '提示词', assistant: '助手', connector: '连接器', plugin: '插件', extension: '扩展' },
+    kind: { skill: '技能', mcp: 'MCP', prompt: '提示词', assistant: '助手', connector: '连接器', plugin: '插件', extension: '扩展' },
     sort: { label: '排序', popular: '热门', new: '最新', updated: '最近更新' },
     runtime: { label: '运行环境', any: '不限', apply: '应用', names: runtimes.zh },
     tags: { label: '标签', all: '全部标签' },

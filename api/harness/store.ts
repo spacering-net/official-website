@@ -77,6 +77,15 @@ export interface VersionInput {
    * are on the shelves is the reconcile's to change
    */
   member?: boolean;
+  /**
+   * an extension's (kind 'extension', api/harness/extension.ts): the
+   * manifest id the item is bound to (items.extension_id, set when the item
+   * is made, never changed), and the version's grant set as canonical JSON
+   * with its consent fingerprint (item_versions.grants, .consent_sha256).
+   * NOT_IMPLEMENTED(S1): not written yet; an extension input cannot be saved
+   * until it is (items' CHECK wants the id).
+   */
+  extension?: { id: string; grants: string; consentSha256: string };
 }
 
 export interface SaveResult {

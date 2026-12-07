@@ -96,7 +96,7 @@ harnessApi.openapi(
     request: {
       query: z.object({
         q: z.string().max(200).optional(),
-        kind: z.enum(['skill', 'mcp', 'prompt', 'assistant', 'connector', 'plugin']).optional(),
+        kind: z.enum(['skill', 'mcp', 'prompt', 'assistant', 'connector', 'plugin', 'extension']).optional(),
         runtime: z.string().max(20).optional(),
         tag: z.string().max(40).optional(),
         publisher: z.string().max(253).optional(),
