@@ -14,6 +14,9 @@ importers:
       '@astrojs/cloudflare':
         specifier: ^14.3.4
         version: 14.3.4(@types/node@22.20.5)(astro@7.3.5(@types/node@22.20.5)(yaml@2.9.1))(esbuild@0.28.2)(wrangler@4.147.0(@types/node@22.20.5))(yaml@2.9.1)
+      '@cfworker/json-schema':
+        specifier: ^4.1.8
+        version: 4.1.8
       '@fontsource-variable/jost':
         specifier: ^5.3.0
         version: 5.3.0
@@ -325,6 +328,9 @@ packages:
   '@capsizecss/unpack@4.0.1':
     resolution: {integrity: sha512-CuNiSqg7+e1cO/GjffyMOm5Tt2jUF9CWHHnvQ/UkqvtkGfHdgwEC0wpmq7fkN3gxwpRnrAN0WzO3vREKmNolMQ==}
     engines: {node: '>=18'}
+
+  '@cfworker/json-schema@4.1.8':
+    resolution: {integrity: sha512-VwbbNDbsYFimYnp9xSdm37HwWj8EAomlWWdPB37wzxUF6CREMB5jXvJB2+/EwLiOVmbyotefzWekLWCwVhMM8Q==}
 
   '@clack/core@1.5.1':
     resolution: {integrity: sha512-iHTrHA8MtVuLl2TfZySmcKv1qO2PoyC9Z7pfSDozEuV5vtY3/wcOPKJXlqJ5Oq2Cx5DDGQGAMVx6HZfRRoVEbQ==}
@@ -2299,6 +2305,8 @@ snapshots:
   '@capsizecss/unpack@4.0.1':
     dependencies:
       fontkitten: 1.0.3
+
+  '@cfworker/json-schema@4.1.8': {}
 
   '@clack/core@1.5.1':
     dependencies:
