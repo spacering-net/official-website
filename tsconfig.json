@@ -9,6 +9,9 @@
     "node_modules",
     "api",
     "tests",
+    // Codeg's end-to-end fixtures run the Worker's code on Node (they import
+    // api/): checked like the tests, not with the browser's types.
+    "scripts/ext-fixtures",
     // Local checkout link, when present, is a separate application.
     "codeg",
     // server code that reads the Worker's bindings: checked with the Worker's
