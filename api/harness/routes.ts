@@ -3,7 +3,8 @@ import type { Context, Next } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { etag } from 'hono/etag';
 import { cacheKey, edgeCache, forCache, fromCache, HARNESS_TAG } from './cache';
-import { facetCounts, getItem, getPublisher, getReleases, getVersion, getVersions, KINDS, listItems, listTags, promptText, readmeKey, releaseNotesKey, resolveInstalled, SORTS } from './catalog';
+import { facetCounts, getItem, getPublisher, getReleases, getVersion, getVersions, hiddenKinds, kindsOn, listItems, listTags, promptText, readmeKey, releaseNotesKey, resolveInstalled, SORTS } from './catalog';
+import { extensionsConfig } from './extension';
 import { MEDIA_TYPES } from './importers/media';
 import { LIMITS } from './limits';
 import { PLUGIN_ADAPTERS } from './plugin';
@@ -73,14 +74,27 @@ harnessApi.openapi(
   }),
   async (c) => {
     const db = c.env.HARNESS_DB;
-    const [tags, counts] = await Promise.all([listTags(db), facetCounts(db)]);
+    // a kind whose switch is off is counted nowhere
+    const hide = hiddenKinds(c.env);
+    const [tags, counts] = await Promise.all([listTags(db, undefined, hide), facetCounts(db, hide)]);
     const runtimes = Object.entries(counts)
       // in all kinds ('runtime:node'), not within one ('runtime:node@skill')
       .filter(([k]) => k.startsWith('runtime:') && !k.includes('@'))
       .map(([k, count]) => ({ id: k.slice('runtime:'.length), count }))
       .sort((a, b) => b.count - a.count);
+    // extensions: their own limits while the switch is on, nothing while it is off (D24)
+    const extensions = extensionsConfig(c.env);
     return c.json(
-      { limits: LIMITS, kinds: KINDS.filter((k) => k !== 'plugin' || c.env.HARNESS_PLUGINS === 'on'), sorts: [...SORTS], runtimes, tags, review: c.env.HARNESS_REVIEW === 'on' ? ('on' as const) : ('off' as const), plugins: { adapters: PLUGIN_ADAPTERS } },
+      {
+        limits: LIMITS,
+        kinds: kindsOn(c.env),
+        sorts: [...SORTS],
+        runtimes,
+        tags,
+        review: c.env.HARNESS_REVIEW === 'on' ? ('on' as const) : ('off' as const),
+        plugins: { adapters: PLUGIN_ADAPTERS },
+        ...(extensions ? { extensions } : {}),
+      },
       200,
     );
   },
@@ -96,7 +110,7 @@ harnessApi.openapi(
     request: {
       query: z.object({
         q: z.string().max(200).optional(),
-        kind: z.enum(['skill', 'mcp', 'prompt', 'assistant', 'connector', 'plugin']).optional(),
+        kind: z.enum(['skill', 'mcp', 'prompt', 'assistant', 'connector', 'plugin', 'extension']).optional(),
         runtime: z.string().max(20).optional(),
         tag: z.string().max(40).optional(),
         publisher: z.string().max(253).optional(),
@@ -107,7 +121,8 @@ harnessApi.openapi(
     },
     responses: { 200: json(S.ItemList, 'A page of items') },
   }),
-  async (c) => c.json(await listItems(c.env.HARNESS_DB, c.req.valid('query')), 200),
+  // a kind whose switch is off is on no shelf
+  async (c) => c.json(await listItems(c.env.HARNESS_DB, { ...c.req.valid('query'), hide: hiddenKinds(c.env) }), 200),
 );
 
 harnessApi.openapi(
@@ -361,7 +376,7 @@ harnessApi.doc31('/openapi.json', {
   info: {
     title: 'Harness API',
     version: '1',
-    description: 'Skills, MCP servers, prompts, assistants, connectors and plugins: browse, search and install. https://spacering.net/harness/',
+    description: 'Skills, MCP servers, prompts, assistants, connectors, plugins and Codeg extensions: browse, search and install. https://spacering.net/harness/',
   },
   servers: [{ url: '/api/harness/v1' }],
 });

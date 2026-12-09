@@ -1,5 +1,7 @@
 import { hex } from '../ids';
+import { advisoriesFor, advisoriesForRevision } from './advisories';
 import { accessOf } from './assistant';
+import { extensionInfoOf, extensionStateOf, type ExtensionVersionRow } from './extension';
 import { mediaPath } from './importers/media';
 import type { AssistantMeta, Checks, ItemKind, ItemStatus, PinnedPackage, PromptMeta, Risk, Showcase, StoredAssistantCard, StoredPluginCard, StoredPromptCard } from './model';
 import type { PluginDescriptor } from './plugin';
@@ -34,8 +36,12 @@ export type { AssistantCard, AssistantInfo, InstallInfo, ItemDetail, ItemList, I
  * by its address or its exact name.
  */
 
-/** The kinds the shelves browse. */
-export const KINDS = ['skill', 'mcp', 'prompt', 'assistant', 'connector', 'plugin'] as const satisfies readonly ItemKind[];
+/** The kinds the shelves browse, when their switches are on (kindsOn). */
+export const KINDS = ['skill', 'mcp', 'prompt', 'assistant', 'connector', 'plugin', 'extension'] as const satisfies readonly ItemKind[];
+
+/** The kinds on the shelves and in /config now: plugins while HARNESS_PLUGINS is on, extensions while HARNESS_EXTENSIONS is. */
+export const kindsOn = (env: { HARNESS_PLUGINS?: string; HARNESS_EXTENSIONS?: string }): (typeof KINDS)[number][] =>
+  KINDS.filter((k) => (k !== 'plugin' || env.HARNESS_PLUGINS === 'on') && (k !== 'extension' || env.HARNESS_EXTENSIONS === 'on'));
 export const SORTS = ['popular', 'new', 'updated'] as const;
 export type Sort = (typeof SORTS)[number];
 export const PAGE_SIZE = 24;
@@ -229,7 +235,12 @@ export interface ListQuery {
   sort?: Sort;
   cursor?: string;
   limit?: number;
+  /** kinds whose switch is off (hiddenKinds): left out of browsing, search and counts */
+  hide?: ItemKind[];
 }
+
+/** The kinds the shelves leave out now: those whose switch is off (the plugin switch has its own reconcile). */
+export const hiddenKinds = (env: { HARNESS_EXTENSIONS?: string }): ItemKind[] => (env.HARNESS_EXTENSIONS === 'on' ? [] : ['extension']);
 
 const ORDER: Record<Sort, { column: string; key: 'popularity' | 'published_at' | 'version_at' }> = {
   popular: { column: 'i.popularity', key: 'popularity' },
@@ -257,6 +268,7 @@ async function browse(db: D1Database, query: ListQuery, publisherId: string | un
   const where = ["i.status = 'public'", "i.visibility = 'public'"];
   const binds: unknown[] = [];
   if (query.kind) where.push(`i.kind = ?${binds.push(query.kind)}`);
+  for (const k of query.hide ?? []) where.push(`i.kind != ?${binds.push(k)}`);
   if (query.runtime) where.push(`i.runtime = ?${binds.push(query.runtime)}`);
   if (publisherId) where.push(`i.publisher_id = ?${binds.push(publisherId)}`);
   if (query.tag) where.push(`EXISTS (SELECT 1 FROM item_tags t WHERE t.item_id = i.id AND t.tag_id = ?${binds.push(query.tag)})`);
@@ -280,13 +292,24 @@ async function browse(db: D1Database, query: ListQuery, publisherId: string | un
 async function facetCount(db: D1Database, query: ListQuery, publisherId: string | undefined): Promise<number | null> {
   const dims = [query.runtime && facetKey('runtime', query.runtime, query.kind), query.tag && facetKey('tag', query.tag, query.kind)].filter(Boolean) as string[];
   if (publisherId || dims.length > 1) return null;
+  // '@' joins a facet to its kind: a value with one names no facet of its own (nor a hidden kind's)
+  if ([query.runtime, query.tag].some((v) => v?.includes('@'))) return null;
   const key = dims[0] ?? (query.kind ? `kind:${query.kind}` : 'all');
-  const row = await db.prepare('SELECT count FROM facets WHERE key = ?1').bind(key).first<{ count: number }>();
-  return row?.count ?? 0;
+  // the facets count every kind: a hidden kind has none, and across kinds its own count comes off ('kind:<k>'
+  // off 'all', 'runtime:node@<k>' off 'runtime:node')
+  if (query.kind && (query.hide ?? []).includes(query.kind)) return 0;
+  const hidden = query.kind ? [] : (query.hide ?? []);
+  const keys = [key, ...hidden.map((k) => (key === 'all' ? `kind:${k}` : `${key}@${k}`))];
+  const { results } = await db
+    .prepare(`SELECT key, count FROM facets WHERE key IN (${marks(keys.length)})`)
+    .bind(...keys)
+    .all<{ key: string; count: number }>();
+  const of = new Map(results.map((r) => [r.key, r.count]));
+  return Math.max(0, (of.get(key) ?? 0) - keys.slice(1).reduce((n, k) => n + (of.get(k) ?? 0), 0));
 }
 
 async function search(db: D1Database, q: string, query: ListQuery, publisherId: string | undefined, limit: number): Promise<ItemList> {
-  const hits = await searchIds(db, q, { kind: query.kind, runtime: query.runtime, tag: query.tag, publisherId });
+  const hits = await searchIds(db, q, { kind: query.kind, runtime: query.runtime, tag: query.tag, publisherId, hide: query.hide });
   const exact = await exactMatches(db, q, query, publisherId);
   const ids = [...new Set([...exact, ...hits.map((h) => h.id)])];
   const rows = new Map<string, Row>();
@@ -297,7 +320,8 @@ async function search(db: D1Database, q: string, query: ListQuery, publisherId: 
       .prepare(`SELECT ${COLUMNS} FROM ${FROM} WHERE i.id IN (${marks(chunk.length)}) AND i.status IN ('public', 'listed') AND i.visibility = 'public'`)
       .bind(...chunk)
       .all<Row>();
-    for (const r of results) rows.set(r.id, r);
+    // (a kind whose switch is off is found by none)
+    for (const r of results) if (!(query.hide ?? []).includes(r.kind)) rows.set(r.id, r);
   }
   // relevance first, then trust and popularity: stars, a careful description, a pick or a verified publisher
   const top = Math.max(1, ...hits.map((h) => h.relevance));
@@ -343,6 +367,8 @@ async function exactMatches(db: D1Database, q: string, query: ListQuery, publish
   const extra: string[] = [];
   const binds: unknown[] = [];
   if (query.kind) extra.push(`i.kind = ?${binds.push(query.kind)}`);
+  // kinds whose switch is off, before the five are taken
+  for (const k of query.hide ?? []) extra.push(`i.kind != ?${binds.push(k)}`);
   if (query.runtime) extra.push(`i.runtime = ?${binds.push(query.runtime)}`);
   if (publisherId) extra.push(`i.publisher_id = ?${binds.push(publisherId)}`);
   if (query.tag) extra.push(`EXISTS (SELECT 1 FROM item_tags t WHERE t.item_id = i.id AND t.tag_id = ?${binds.push(query.tag)})`);
@@ -396,6 +422,10 @@ interface VersionRow {
   packages: string;
   readme: string | null;
   created_at: string;
+  grants: string | null;
+  consent_sha256: string | null;
+  file_count: number;
+  files_size: number;
 }
 
 /** An item by its address (publisher handle and name), public or listed; null if there is none to show. */
@@ -411,7 +441,8 @@ async function versionRow(db: D1Database, itemId: string, revision?: number): Pr
   const where = revision === undefined ? 'v.id = (SELECT latest_version_id FROM items WHERE id = ?1)' : "v.item_id = ?1 AND v.revision = ?2 AND v.status != 'staged'";
   const stmt = db.prepare(
     `SELECT v.id, v.revision, v.version, v.status, v.risk, v.archive_sha256, v.archive_size, v.hosted, v.source_commit, v.source_url,
-            v.metadata, v.permissions, v.checks, v.listing, v.packages, v.readme, v.created_at, v.content_sha256, v.committed_at
+            v.metadata, v.permissions, v.checks, v.listing, v.packages, v.readme, v.created_at, v.content_sha256, v.committed_at,
+            v.grants, v.consent_sha256, v.file_count, v.files_size
        FROM item_versions v WHERE ${where}`,
   );
   return (revision === undefined ? stmt.bind(itemId) : stmt.bind(itemId, revision)).first<VersionRow>();
@@ -442,7 +473,8 @@ async function installInfo(db: D1Database, item: ItemSummary, v: VersionRow): Pr
     permissions: perms.detected,
     risk: v.risk,
     reviewed: item.reviewed,
-    advisories: [],
+    // the ones in force that name this revision (or all of them)
+    advisories: await advisoriesForRevision(db, item.id, v.revision),
   };
   if (item.kind === 'skill' && metadata.skill) {
     const { name, description, allowedTools, license, compatibility } = metadata.skill;
@@ -486,6 +518,10 @@ async function installInfo(db: D1Database, item: ItemSummary, v: VersionRow): Pr
       full: whole.full,
       notFull: whole.notFull,
     };
+  }
+  if (item.kind === 'extension') {
+    // bound to the revision by its tree hash; whether it may be installed is /resolve's (VersionState.extension)
+    info.extension = extensionInfoOf(v);
   }
   if (item.kind === 'assistant' && metadata.assistant) {
     const a = metadata.assistant;
@@ -622,6 +658,12 @@ interface ResolveRow {
   checks: string;
   packages: string;
   metadata: string | null;
+  v_id: string | null;
+  content_sha256: string | null;
+  grants: string | null;
+  consent_sha256: string | null;
+  file_count: number | null;
+  files_size: number | null;
 }
 
 /** A version as it stands now: what may change after it is published, and a hash that tells when any of it has. */
@@ -634,6 +676,21 @@ async function versionState(db: D1Database, r: ResolveRow): Promise<VersionState
     const d = (JSON.parse(r.metadata ?? '{}') as { plugin?: PluginDescriptor }).plugin;
     const whole = await wholeOf(db, r.id);
     plugin = { approved: whole.approved.has(r.revision!), full: whole.full, execSha256: d?.execSha256 ?? '' };
+  }
+  // an extension's: its consent fingerprint and whether this revision may be installed (an approval given or taken back changes the hash)
+  let extension: VersionState['extension'];
+  if (r.kind === 'extension' && r.id && r.v_id) {
+    const row: ExtensionVersionRow = {
+      id: r.v_id,
+      revision: r.revision!,
+      content_sha256: r.content_sha256 ?? '',
+      grants: r.grants,
+      consent_sha256: r.consent_sha256,
+      metadata: r.metadata,
+      file_count: r.file_count ?? 0,
+      files_size: r.files_size ?? 0,
+    };
+    extension = await extensionStateOf(db, r.id, row);
   }
   const state = {
     revision: r.revision!,
@@ -650,6 +707,7 @@ async function versionState(db: D1Database, r: ResolveRow): Promise<VersionState
       hasInstallScript: !!p.hasInstallScript,
     })),
     ...(plugin ? { plugin } : {}),
+    ...(extension ? { extension } : {}),
   };
   return { ...state, stateSha256: hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonical(state)))) };
 }
@@ -671,7 +729,8 @@ export async function resolveInstalled(db: D1Database, installed: { id: string; 
     .prepare(
       `SELECT j.key AS n, i.id, i.kind, i.status, i.visibility, i.name, i.reviewed, i.latest_revision, i.version_at, p.handle,
               (SELECT l.version FROM item_versions l WHERE l.id = i.latest_version_id) AS latest_version,
-              v.revision, v.status AS v_status, v.risk AS v_risk, v.permissions, v.checks, v.packages, v.metadata
+              v.revision, v.status AS v_status, v.risk AS v_risk, v.permissions, v.checks, v.packages, v.metadata,
+              v.id AS v_id, v.content_sha256, v.grants, v.consent_sha256, v.file_count, v.files_size
          FROM json_each(?1) j
          LEFT JOIN items i ON i.id = json_extract(j.value, '$.id')
          LEFT JOIN publishers p ON p.id = i.publisher_id
@@ -681,6 +740,9 @@ export async function resolveInstalled(db: D1Database, installed: { id: string; 
     .bind(JSON.stringify(installed))
     .all<ResolveRow>();
   const rows = new Map(results.map((r) => [r.n, r]));
+  // the advisories of every item that is out, in one statement
+  const out = results.filter((r) => r.id && r.visibility === 'public' && (r.status === 'public' || r.status === 'listed')).map((r) => r.id!);
+  const advisories = await advisoriesFor(db, out);
   return Promise.all(
     installed.map(async ({ id }, n): Promise<Resolved> => {
       const r = rows.get(n);
@@ -695,7 +757,7 @@ export async function resolveInstalled(db: D1Database, installed: { id: string; 
         ref: `${r.handle}/${r.name}`,
         kind: r.kind,
         latest: { revision: r.latest_revision, version: r.latest_version, publishedAt: r.version_at },
-        advisories: [],
+        advisories: advisories.get(r.id) ?? [],
         installed: r.revision === null ? null : await versionState(db, r),
       };
     }),
@@ -834,17 +896,41 @@ export async function getPublisher(db: D1Database, handle: string): Promise<Publ
   };
 }
 
-/** Every tag with its count of public items, in all or of one kind. */
-export async function listTags(db: D1Database, kind?: ItemKind): Promise<TagInfo[]> {
+/** Every tag with its count of public items, in all or of one kind; the kinds in `hide` (hiddenKinds) not counted. */
+export async function listTags(db: D1Database, kind?: ItemKind, hide: ItemKind[] = []): Promise<TagInfo[]> {
   const { results } = await db
     .prepare("SELECT t.id, t.name_en, t.name_zh, COALESCE(f.count, 0) AS count FROM tags t LEFT JOIN facets f ON f.key = 'tag:' || t.id || ?1 ORDER BY t.sort, t.id")
     .bind(kind ? `@${kind}` : '')
     .all<{ id: string; name_en: string; name_zh: string; count: number }>();
-  return results.map((t) => ({ id: t.id, name: { en: t.name_en, zh: t.name_zh }, count: t.count }));
+  // a hidden kind's own counts ('tag:<id>@<kind>') come off the counts across kinds
+  const off = new Map<string, number>();
+  for (const k of kind ? [] : hide) {
+    const { results: own } = await db.prepare("SELECT key, count FROM facets WHERE key LIKE 'tag:%@' || ?1").bind(k).all<{ key: string; count: number }>();
+    for (const r of own) {
+      const id = r.key.slice('tag:'.length, r.key.length - k.length - 1);
+      off.set(id, (off.get(id) ?? 0) + r.count);
+    }
+  }
+  // within a hidden kind, nothing
+  const none = !!kind && hide.includes(kind);
+  return results.map((t) => ({ id: t.id, name: { en: t.name_en, zh: t.name_zh }, count: none ? 0 : Math.max(0, t.count - (off.get(t.id) ?? 0)) }));
 }
 
-/** Counts per kind and runtime, from the facets. */
-export async function facetCounts(db: D1Database): Promise<Record<string, number>> {
+/** Counts per kind and runtime, from the facets; the kinds in `hide` (hiddenKinds) not counted, in all or in a runtime. */
+export async function facetCounts(db: D1Database, hide: ItemKind[] = []): Promise<Record<string, number>> {
   const { results } = await db.prepare("SELECT key, count FROM facets WHERE key = 'all' OR key LIKE 'kind:%' OR key LIKE 'runtime:%'").all<{ key: string; count: number }>();
-  return Object.fromEntries(results.map((r) => [r.key, r.count]));
+  const counts: Record<string, number> = Object.fromEntries(results.map((r) => [r.key, r.count]));
+  for (const k of hide) {
+    for (const key of Object.keys(counts)) {
+      if (!key.endsWith(`@${k}`)) continue;
+      const across = key.slice(0, -k.length - 1);
+      if (across in counts) counts[across] = Math.max(0, counts[across] - counts[key]);
+      delete counts[key];
+    }
+    if (`kind:${k}` in counts) {
+      counts.all = Math.max(0, (counts.all ?? 0) - counts[`kind:${k}`]);
+      delete counts[`kind:${k}`];
+    }
+  }
+  return counts;
 }

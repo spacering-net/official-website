@@ -4,7 +4,7 @@ import type { Finding, Severity } from './scan/content';
 import type { SecretFinding } from './scan/secrets';
 import type { Lang, Localized } from './text';
 
-export type ItemKind = 'skill' | 'mcp' | 'prompt' | 'assistant' | 'connector' | 'plugin';
+export type ItemKind = 'skill' | 'mcp' | 'prompt' | 'assistant' | 'connector' | 'plugin' | 'extension';
 /**
  * deleted: Harness no longer offers it as an item (a member of a plugin, or one
  * gone from its plugin's repository): every reader takes it for no item at all.

@@ -13,7 +13,7 @@ import AssistantCard from './AssistantCard.astro';
 import Filters from './Filters.astro';
 import { harnessDicts } from '../../i18n/harness';
 import type { Lang } from '../../i18n';
-import { withQuery, type BrowseState, type ItemList, type TagInfo } from '../../lib/harness';
+import { extensionsOn, withQuery, type BrowseState, type ItemList, type TagInfo } from '../../lib/harness';
 
 interface Props {
   lang: Lang;
@@ -31,8 +31,9 @@ const { lang, path, state, list, tags, counts, catalog } = Astro.props;
 const h = harnessDicts[lang];
 const n = (v: number) => v.toLocaleString(lang === 'zh' ? 'zh-CN' : 'en');
 const tagMap = new Map(tags.map((t) => [t.id, t]));
-const kinds = (['all', 'plugin', 'skill', 'mcp', 'prompt', 'assistant', 'connector'] as const).filter(
-  (k) => k === 'all' || (counts[`kind:${k}`] ?? 0) > 0 || state.kind === k,
+// extensions only while their switch is on (HARNESS_EXTENSIONS)
+const kinds = (['all', 'plugin', 'extension', 'skill', 'mcp', 'prompt', 'assistant', 'connector'] as const).filter(
+  (k) => (k !== 'extension' || extensionsOn()) && (k === 'all' || (counts[`kind:${k}`] ?? 0) > 0 || state.kind === k),
 );
 // how many there are, when the counts say: no filter, a kind, or one filter (within a kind, if one is chosen)
 const within = state.kind ? `@${state.kind}` : '';

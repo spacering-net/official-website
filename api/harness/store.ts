@@ -77,6 +77,15 @@ export interface VersionInput {
    * are on the shelves is the reconcile's to change
    */
   member?: boolean;
+  /**
+   * an extension's (kind 'extension', api/harness/extension.ts): the
+   * manifest id the item is bound to (items.extension_id, set when the item
+   * is made, never changed: an existing item keeps the id it has, and the
+   * import refuses a manifest that names another), and the version's grant
+   * set as canonical JSON with its consent fingerprint (item_versions.grants,
+   * .consent_sha256).
+   */
+  extension?: { id: string; grants: string; consentSha256: string };
 }
 
 export interface SaveResult {
@@ -85,6 +94,13 @@ export interface SaveResult {
   unchanged: number;
   /** inputs not reached before the deadline, left for the next run */
   remaining: number;
+  /**
+   * source keys not saved because they would change what an extension item is
+   * (a version of another kind for it, or one bound to another id; an
+   * extension's version for an item of another kind): an item's kind and its
+   * extension id never change
+   */
+  refused?: string[];
   /** new versions, by source key; for staged inputs, the version each stands for, new or not */
   versions: Map<string, string>;
 }
@@ -171,6 +187,7 @@ interface ItemRow {
   boost: number;
   dedupe_key: string | null;
   content_sha256: string | null;
+  extension_id: string | null;
 }
 
 /**
@@ -224,7 +241,7 @@ async function saveChunk(env: Env, inputs: VersionInput[], result: SaveResult, c
   const { results: itemRows } = await db
     .prepare(
       `SELECT i.id, i.kind, i.latest_version_id, i.covered_by, i.publisher_id, i.name, i.status, i.listed_reasons, i.latest_revision, i.source_key, i.published_at,
-              i.quality, i.repo_stars, i.popularity, i.featured, i.card, i.boost, i.dedupe_key, v.content_sha256
+              i.quality, i.repo_stars, i.popularity, i.featured, i.card, i.boost, i.dedupe_key, v.content_sha256, i.extension_id
          FROM items i LEFT JOIN item_versions v ON v.id = i.latest_version_id
         WHERE i.source_key IN (${marks(keys.length)})`,
     )
@@ -315,6 +332,8 @@ async function saveChunk(env: Env, inputs: VersionInput[], result: SaveResult, c
   const restore: { group: D1PreparedStatement[]; id: string; version: string; fallback: SearchDoc }[] = [];
   /** R2 writes for the new versions, each object once (many skills share a file) */
   const writes = new Map<string, () => Promise<unknown>>();
+  /** the bytes of the zips in `writes` */
+  const queued = { bytes: 0 };
 
   for (const input of inputs) {
     const group: D1PreparedStatement[] = [];
@@ -336,6 +355,13 @@ async function saveChunk(env: Env, inputs: VersionInput[], result: SaveResult, c
     }
 
     const old = existing.get(input.sourceKey);
+    // an extension item stays what it is, bound to its id: no version of another kind (or another id) goes in
+    // under it, and an extension's version never goes in under an item of another kind
+    if (old && (old.kind === 'extension' || input.kind === 'extension') && (old.kind !== input.kind || (input.extension?.id ?? null) !== old.extension_id)) {
+      (result.refused ??= []).push(input.sourceKey);
+      if (group.length) groups.push(group);
+      continue;
+    }
     if (input.staged) {
       // a plugin's version: compared with the one readers see, and with the newest staged one (the same
       // import, run again after a deadline), never with an older one; it goes in as the next revision
@@ -355,7 +381,7 @@ async function saveChunk(env: Env, inputs: VersionInput[], result: SaveResult, c
       }
       const versionId = uuidv7();
       const fileRows = await fileRowsOf(env, input, writes);
-      const archive = await archiveOf(env, input, writes);
+      const archive = await archiveOf(env, input, writes, queued);
       let itemId = old?.id;
       if (!itemId) {
         itemId = uuidv7();
@@ -366,13 +392,14 @@ async function saveChunk(env: Env, inputs: VersionInput[], result: SaveResult, c
             .prepare(
               `INSERT INTO items (id, publisher_id, name, kind, status, listed_reasons, title_en, title_zh, summary_en, summary_zh,
                                   source, source_key, repository_url, website_url, license, runtime, risk, latest_version_id, latest_revision,
-                                  repo_stars, quality, popularity, created_at, updated_at, version_at)
-               VALUES (?1, ?2, ?3, ?4, 'draft', '[]', ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, NULL, 0, ?16, ?17, 0, ?18, ?18, ?19)`,
+                                  repo_stars, quality, popularity, created_at, updated_at, version_at, extension_id)
+               VALUES (?1, ?2, ?3, ?4, 'draft', '[]', ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, NULL, 0, ?16, ?17, 0, ?18, ?18, ?19, ?20)`,
             )
             .bind(
               itemId, pub.id, name, input.kind, input.listing.title.en ?? null, input.listing.title.zh ?? null, input.listing.summary.en ?? null,
               input.listing.summary.zh ?? null, input.source, input.sourceKey, input.repositoryUrl ?? null, input.websiteUrl ?? null,
               input.license ?? null, input.runtime, input.risk, input.repoStars ?? null, input.checks.quality.score, now, input.versionAt,
+              input.extension?.id ?? null,
             ),
         );
         result.created++;
@@ -492,7 +519,7 @@ async function saveChunk(env: Env, inputs: VersionInput[], result: SaveResult, c
     // write leaves the rows unwritten and only unreferenced objects behind)
     const versionId = uuidv7();
     const fileRows = await fileRowsOf(env, input, writes);
-    const archive = await archiveOf(env, input, writes);
+    const archive = await archiveOf(env, input, writes, queued);
     let readmeKey: string | null = null;
     if (input.hosted && input.readme?.trim()) {
       const key = `readme/${versionId}.html`;
@@ -513,14 +540,14 @@ async function saveChunk(env: Env, inputs: VersionInput[], result: SaveResult, c
           .prepare(
             `INSERT INTO items (id, publisher_id, name, kind, status, listed_reasons, title_en, title_zh, summary_en, summary_zh,
                                 source, source_key, dedupe_key, repository_url, website_url, license, runtime, risk, latest_version_id,
-                                latest_revision, repo_stars, quality, popularity, created_at, updated_at, version_at, published_at, card, boost)
+                                latest_revision, repo_stars, quality, popularity, created_at, updated_at, version_at, published_at, card, boost, extension_id)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?24, ?25,
-                     CASE WHEN ?5 = 'public' THEN ?25 END, ?26, ?27)`,
+                     CASE WHEN ?5 = 'public' THEN ?25 END, ?26, ?27, ?28)`,
           )
           .bind(
             itemId, pub.id, name, input.kind, status, reasonsJson, title.en ?? null, title.zh ?? null, summary.en ?? null, summary.zh ?? null,
             input.source, input.sourceKey, input.dedupeKey ?? null, input.repositoryUrl ?? null, input.websiteUrl ?? null, input.license ?? null,
-            input.runtime, input.risk, versionId, revision, repoStars, quality, popularity, now, input.versionAt, card, boost,
+            input.runtime, input.risk, versionId, revision, repoStars, quality, popularity, now, input.versionAt, card, boost, input.extension?.id ?? null,
           ),
       );
       if (status === 'pending') group.push(event(db, itemId, versionId, status, null, now));
@@ -583,12 +610,25 @@ async function fileRowsOf(env: Env, input: VersionInput, writes: Map<string, () 
   return rows;
 }
 
-/** The package as one zip, queued for R2, when the license lets us hand it out. */
-async function archiveOf(env: Env, input: VersionInput, writes: Map<string, () => Promise<unknown>>): Promise<{ sha: string; size: number } | null> {
+/** Zips queued for R2 at most this much together: a bigger one is written at once, so a chunk of whole packages never holds them all. */
+const QUEUED_ZIP_BYTES = 8 * 1024 * 1024;
+
+/** The package as one zip, queued for R2 (or written at once past QUEUED_ZIP_BYTES), when the license lets us hand it out. */
+async function archiveOf(
+  env: Env,
+  input: VersionInput,
+  writes: Map<string, () => Promise<unknown>>,
+  queued: { bytes: number },
+): Promise<{ sha: string; size: number } | null> {
   if (!input.hosted || !input.files.length) return null;
   const zip = buildZip(input.files);
   const sha = await sha256(zip);
-  writes.set(`archive:${sha}`, () => putArchive(env.HARNESS_FILES, sha, zip));
+  // still before any row refers to it: the rows are written after this chunk's writes
+  if (queued.bytes + zip.length > QUEUED_ZIP_BYTES) await putArchive(env.HARNESS_FILES, sha, zip);
+  else {
+    queued.bytes += zip.length;
+    writes.set(`archive:${sha}`, () => putArchive(env.HARNESS_FILES, sha, zip));
+  }
   return { sha, size: zip.length };
 }
 
@@ -608,14 +648,15 @@ function versionStatement(
   return db
     .prepare(
       `INSERT INTO item_versions (id, item_id, revision, version, status, risk, content_sha256, archive_sha256, archive_size, file_count, files_size,
-                                  hosted, source_commit, source_url, metadata, permissions, checks, listing, packages, readme, excerpt, created_at, committed_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23)`,
+                                  hosted, source_commit, source_url, metadata, permissions, checks, listing, packages, readme, excerpt, created_at, committed_at,
+                                  grants, consent_sha256)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)`,
     )
     .bind(
       versionId, itemId, revision, input.version ?? null, status, input.risk, input.contentSha256, archive?.sha ?? null, archive?.size ?? null,
       fileRows.length, fileRows.reduce((n, f) => n + f.size, 0), input.hosted ? 1 : 0, input.sourceCommit ?? null, input.sourceUrl ?? null,
       json(input.metadata), json(input.permissions), json(input.checks), json(input.listing), json(input.packages), readmeKey,
-      excerpt, now, input.versionAt,
+      excerpt, now, input.versionAt, input.extension?.grants ?? null, input.extension?.consentSha256 ?? null,
     );
 }
 

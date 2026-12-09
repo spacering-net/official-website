@@ -4,6 +4,11 @@
 // looked at. This prints what changed since the last approved revision, what runs on its own first, and
 // on confirmation records the revision's package hash in exec_approvals.
 //
+// A Codeg extension's revision the same way (api/harness/extension.ts): one that runs code (a process,
+// iframe panels, MCP servers, agents or model tools) is offered only at an approved tree hash; its
+// process can read every file of the package, so every changed file is listed with what it may do.
+// A declarative one needs no approval.
+//
 //   pnpm harness:approve-exec <publisher>/<name> <revision> [--local] [--yes] [--note "…"]
 //   pnpm harness:approve-exec <publisher>/<name> <revision> --revoke [--local] [--yes]
 //
@@ -38,10 +43,11 @@ function d1(sql) {
 const [handle, name] = ref.toLowerCase().split('/');
 const [item] = d1(`SELECT i.id, i.kind, i.status FROM items i JOIN publishers p ON p.id = i.publisher_id WHERE p.handle = ${quote(handle)} AND i.name = ${quote(name)}`);
 if (!item) throw new Error(`no item ${ref}`);
-if (item.kind !== 'plugin') throw new Error(`${ref} is a ${item.kind}, not a plugin`);
+if (item.kind !== 'plugin' && item.kind !== 'extension') throw new Error(`${ref} is a ${item.kind}, not a plugin or an extension`);
+const extension = item.kind === 'extension';
 const versions = d1(
   `SELECT v.id, v.revision, v.version, v.status, v.content_sha256, json_extract(v.metadata, '$.plugin.autorunFiles') AS autorun_files,
-          json_extract(v.metadata, '$.plugin.mcpUnpinned') AS unpinned, a.content_sha256 IS NOT NULL AS approved
+          json_extract(v.metadata, '$.plugin.mcpUnpinned') AS unpinned, v.grants, a.content_sha256 IS NOT NULL AS approved
      FROM item_versions v LEFT JOIN exec_approvals a ON a.content_sha256 = v.content_sha256
     WHERE v.item_id = ${quote(item.id)} AND v.status != 'staged' ORDER BY v.revision`,
 );
@@ -54,6 +60,22 @@ if (target.approved && !flag('--revoke')) {
 }
 const unpinned = JSON.parse(target.unpinned ?? '[]');
 if (unpinned.length) console.log(`note: MCP servers not pinned (${unpinned.join(', ')}): it is not offered whole while that is so, approved or not`);
+// an extension: what it may do, as the user is asked to agree to it
+const grants = extension ? JSON.parse(target.grants ?? '{}') : null;
+if (extension) {
+  const execution = grants.execution ?? [];
+  if (!execution.length && !flag('--revoke')) {
+    console.log('a declarative extension: it runs no code and needs no approval');
+    process.exit(0);
+  }
+  console.log(`\nruns code by: ${execution.join(', ')}`);
+  for (const c of grants.capabilities ?? []) console.log(`  capability  ${c}`);
+  for (const h of grants.hooks ?? []) console.log(`  hook        ${h}`);
+  for (const e of grants.events ?? []) console.log(`  event       ${e}`);
+  for (const m of grants.mcp ?? []) console.log(`  MCP         ${m.id} · ${[m.command, ...(m.args ?? [])].join(' ')}${m.envKeys ? ` (env ${m.envKeys.join(', ')})` : ''}`);
+  for (const a of grants.agents ?? []) console.log(`  agent       ${a.id} · ${JSON.stringify(a.distribution)}`);
+  for (const t of grants.tools ?? []) console.log(`  tool        ${t.id}`);
+}
 
 const confirm = async (question) => {
   if (flag('--yes')) return true;
@@ -64,7 +86,8 @@ const confirm = async (question) => {
 };
 
 if (flag('--revoke')) {
-  if (!(await confirm(`Take back the approval of ${ref} #${revision}? Codeg turns its hooks off where it is installed whole.`))) process.exit(1);
+  const effect = extension ? 'Codeg turns it off where it is installed.' : 'Codeg turns its hooks off where it is installed whole.';
+  if (!(await confirm(`Take back the approval of ${ref} #${revision}? ${effect}`))) process.exit(1);
   d1(`DELETE FROM exec_approvals WHERE content_sha256 = ${quote(target.content_sha256)}`);
   console.log('approval taken back');
   process.exit(0);
@@ -77,7 +100,8 @@ const now = filesOf(target.id);
 const before = base ? filesOf(base.id) : new Map();
 const autorun = new Set([...JSON.parse(target.autorun_files ?? '[]'), ...(base ? JSON.parse(base.autorun_files ?? '[]') : [])]);
 // a file made executable is listed with what runs, wherever it is
-const runnable = (c) => autorun.has(c.path) || /\+x/.test(c.what);
+// (an extension's process may run any of its files: all of them are listed with what runs)
+const runnable = (c) => extension || autorun.has(c.path) || /\+x/.test(c.what);
 const changes = [];
 for (const [path, f] of now) {
   const old = before.get(path);
@@ -96,7 +120,7 @@ show('runs on its own, is named by what does, or is executable', changes.filter(
 show('everything else', changes.filter((c) => !runnable(c)));
 console.log(`\nread the files at https://github.com/ (the revision's source commit) or GET /api/harness/v1/blobs/<sha256>`);
 
-if (!(await confirm(`Approve ${ref} #${revision} for installing whole?`))) process.exit(1);
+if (!(await confirm(extension ? `Approve ${ref} #${revision} for installing?` : `Approve ${ref} #${revision} for installing whole?`))) process.exit(1);
 let by = process.env.USER ?? 'maintainer';
 try {
   by = execFileSync('git', ['config', 'user.name'], { encoding: 'utf8' }).trim() || by;

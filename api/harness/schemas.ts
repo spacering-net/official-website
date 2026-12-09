@@ -9,7 +9,7 @@ import { z } from '@hono/zod-openapi';
  */
 
 export const Kind = z
-  .enum(['skill', 'mcp', 'prompt', 'assistant', 'connector', 'plugin'])
+  .enum(['skill', 'mcp', 'prompt', 'assistant', 'connector', 'plugin', 'extension'])
   .openapi('Kind', { description: 'More kinds may come: treat one you do not know as something you cannot install.' });
 export const Risk = z.enum(['low', 'medium', 'high']).openapi('Risk');
 export const Localized = z
@@ -146,7 +146,7 @@ export const Advisory = z
     summary: Localized,
     publishedAt: z.string(),
   })
-  .openapi('Advisory', { description: 'Security advisories arrive in H3; until then the list is always empty.' });
+  .openapi('Advisory', { description: 'What a maintainer tells the clients that installed an item: a security problem, a takedown. Read the ones that name the installed revision (or none).' });
 
 export const Showcase = z
   .object({
@@ -265,6 +265,144 @@ export const PluginInfo = z
   })
   .openapi('PluginInfo');
 
+// ---------------------------------------------------------------------------
+// Codeg extensions (kind 'extension'). The shapes are Codeg's own
+// (codeg-extension, src/install/srn.rs and src/grants.rs): field for field the
+// same names, so Codeg reads them with its own types. Unlike the rest of this
+// API, an extension's display text is keyed by Codeg's locales ('en',
+// 'zh-CN', ...), as its manifest writes it.
+
+export const ExtensionText = z
+  .record(z.string(), z.string())
+  .openapi('ExtensionText', { description: "Text per Codeg locale ('en', 'zh-CN', ...), as the manifest writes it. Missing the reader's: take 'en', then the first." });
+
+export const ExtensionMcpGrant = z
+  .object({
+    id: z.string(),
+    command: z.string().openapi({ description: '`node`, or a file of the package.' }),
+    args: z.array(z.string()).optional().openapi({ description: 'As written; left out when empty.' }),
+    envKeys: z.array(z.string()).optional().openapi({ description: 'The names of the environment variables it is given (never their values), sorted; left out when empty.' }),
+    agents: z.union([z.literal('all'), z.array(z.string())]).openapi({ description: "'all', or the agents (by Codeg's wire ids) that get it, sorted." }),
+  })
+  .openapi('ExtensionMcpGrant', { description: 'An MCP server the extension declares, as the user agrees to it.' });
+
+const envKeys = z.array(z.string()).optional().openapi({ description: 'Environment variable names, sorted; left out when empty.' });
+const args = z.array(z.string()).optional().openapi({ description: 'Arguments; left out when empty.' });
+
+export const ExtensionBinaryGrant = z
+  .object({
+    archive: z.string().openapi({ description: 'Where it is downloaded from.' }),
+    sha256: z.string().openapi({ description: "The archive's SHA-256, as written: checked before it is unpacked." }),
+    cmd: z.string().openapi({ description: 'The executable inside it.' }),
+    args,
+    envKeys,
+  })
+  .openapi('ExtensionBinaryGrant');
+
+export const ExtensionAgentDistributionGrant = z
+  .discriminatedUnion('kind', [
+    z.object({ kind: z.literal('npx'), package: z.string().openapi({ description: '`<name>@<exact version>`.' }), args, envKeys, cmd: z.string().optional() }),
+    z.object({ kind: z.literal('uvx'), package: z.string().openapi({ description: '`<name>==<exact version>`.' }), args, envKeys, cmd: z.string().optional() }),
+    z.object({
+      kind: z.literal('binary'),
+      platforms: z.record(z.string(), ExtensionBinaryGrant).openapi({ description: 'By platform key: darwin-aarch64, darwin-x86_64, linux-x86_64, linux-aarch64, windows-x86_64, windows-aarch64.' }),
+    }),
+    z.object({
+      kind: z.literal('bundled'),
+      node: z.string().optional().openapi({ description: 'A script of the package, run with Node.js.' }),
+      binary: z.record(z.string(), z.string()).optional().openapi({ description: 'An executable of the package, by platform key.' }),
+      args,
+      envKeys,
+    }),
+  ])
+  .openapi('ExtensionAgentDistributionGrant', { description: 'How an agent the extension declares is obtained and started: pinned artifacts, without environment values.' });
+
+export const ExtensionAgentGrant = z.object({ id: z.string(), distribution: ExtensionAgentDistributionGrant }).openapi('ExtensionAgentGrant');
+
+export const ExtensionToolGrant = z
+  .object({
+    id: z.string(),
+    description: ExtensionText.openapi({ description: 'What the model is told: part of what the user agrees to.' }),
+    input: z.unknown().openapi({ description: 'Its input, as a JSON Schema.' }),
+    output: z.unknown().optional().openapi({ description: 'Its output, as a JSON Schema, when it declares one.' }),
+  })
+  .openapi('ExtensionToolGrant', { description: 'A tool the extension gives agents' });
+
+export const ExtensionGrants = z
+  .object({
+    format: z.number().int().openapi({ example: 1 }),
+    capabilities: z.array(z.string()).optional().openapi({ example: ['conversations:read', 'hooks:prompt'] }),
+    hooks: z.array(z.string()).optional().openapi({ example: ['prompt.before'] }),
+    events: z.array(z.string()).optional().openapi({ example: ['turn.completed'] }),
+    execution: z
+      .array(z.enum(['runtime', 'frameUi', 'mcp', 'agents', 'tools']))
+      .optional()
+      .openapi({ description: 'How it runs code. Not empty: a code extension, offered only once a maintainer approved the revision.' }),
+    mcp: z.array(ExtensionMcpGrant).optional(),
+    agents: z.array(ExtensionAgentGrant).optional(),
+    tools: z.array(ExtensionToolGrant).optional(),
+  })
+  .openapi('ExtensionGrants', {
+    description:
+      'What the user agrees to when installing the extension. Lists are sorted (strings by UTF-16 code units, entries by id) and each is left out when empty; its canonical JSON is what consentSha256 is computed over.',
+  });
+
+export const ExtensionContributions = z
+  .object({
+    settings: z.number().int(),
+    tools: z.number().int(),
+    commands: z.number().int(),
+    panels: z.number().int(),
+    statusBar: z.number().int(),
+    hooks: z.number().int(),
+    events: z.number().int(),
+    mcp: z.number().int(),
+    agents: z.number().int(),
+    themes: z.number().int(),
+    terminalThemes: z.number().int(),
+    quickMessages: z.number().int(),
+    automationTemplates: z.number().int(),
+  })
+  .openapi('ExtensionContributions', { description: 'How many of each contribution its manifest declares (settings: fields).' });
+
+export const ExtensionInfo = z
+  .object({
+    id: z.string().openapi({ example: 'acme.linear-board', description: 'The manifest id the item is bound to: fixed when it was first imported.' }),
+    version: z.string().openapi({ description: 'The manifest version, as written.' }),
+    format: z.number().int().openapi({ description: 'The manifest format.' }),
+    api: z.number().int().openapi({ description: "The major version of Codeg's extension API it is written for." }),
+    codeg: z.string().openapi({ example: '>=0.53.0', description: 'The Codeg versions it runs on, as written.' }),
+    contentSha256: z.string().openapi({ description: "The package's tree hash, as Codeg computes it: what an approval is bound to." }),
+    grants: ExtensionGrants,
+    consentSha256: z.string().openapi({ description: 'SHA-256 of the canonical grants, followed for a code extension by contentSha256.' }),
+    contributes: ExtensionContributions,
+    size: z.object({ bytes: z.number().int(), files: z.number().int() }).optional().openapi({ description: 'The unpacked package.' }),
+  })
+  .openapi('ExtensionInfo');
+
+export const ExtensionState = z
+  .object({
+    consentSha256: z.string(),
+    approved: z.boolean().openapi({ description: 'It may be installed: a maintainer approved this revision, or it runs no code.' }),
+  })
+  .openapi('ExtensionState');
+
+export const ExtensionLimits = z
+  .object({
+    packageBytes: z.number().int().openapi({ description: 'The whole package, unpacked.' }),
+    runtimeBytes: z.number().int().openapi({ description: "One platform's runtime binary." }),
+    files: z.number().int(),
+    panelSpecBytes: z.number().int().openapi({ description: "One declarative panel's spec file." }),
+  })
+  .openapi('ExtensionLimits');
+
+export const ExtensionsConfig = z
+  .object({
+    limits: ExtensionLimits,
+    minCodeg: z.string().optional().openapi({ example: '0.53.0', description: 'The oldest Codeg extensions here are offered to.' }),
+  })
+  .openapi('ExtensionsConfig');
+
 export const FileEntry = z.object({ path: z.string(), sha256: z.string(), size: z.number().int(), executable: z.boolean() }).openapi('FileEntry');
 
 export const InstallInfo = z
@@ -293,6 +431,7 @@ export const InstallInfo = z
     prompt: PromptInfo.optional().openapi({ description: 'Prompts only. The package is PROMPT.md: this text, with frontmatter.' }),
     assistant: AssistantInfo.optional().openapi({ description: 'Assistants only. The package is the definition (`file`), a Claude Code subagent as written.' }),
     plugin: PluginInfo.optional().openapi({ description: "Plugins only. The package is the plugin's folder as its author wrote it, to install with each host's own plugin system." }),
+    extension: ExtensionInfo.optional().openapi({ description: 'Extensions only. Always hosted (`archive`). Its grants and fingerprints never change; whether it may be installed is in /resolve (`VersionState.extension`).' }),
     packages: z.array(PinnedPackage).optional(),
     permissions: Permissions,
     risk: Risk,
@@ -390,6 +529,7 @@ export const Config = z
           }),
       })
       .openapi({ description: 'Plugins: what clients install natively, and where.' }),
+    extensions: ExtensionsConfig.optional().openapi({ description: 'Extensions: the limits a package here keeps to, which clients check again. Missing while extensions are off.' }),
   })
   .openapi('Config');
 
@@ -436,6 +576,9 @@ export const VersionState = z
       })
       .optional()
       .openapi({ description: 'Plugins only: whether this revision may be installed whole, and which one may now.' }),
+    extension: ExtensionState.optional().openapi({
+      description: 'Extensions only: its consent fingerprint and whether it may be installed. In stateSha256, so an approval given or taken back changes the hash.',
+    }),
     stateSha256: z.string().openapi({
       description:
         'SHA-256 of the fields above as JSON with sorted keys. Equal on two answers means nothing a person agreed to has changed in between.',
@@ -492,3 +635,10 @@ export type Resolved = z.infer<typeof Resolved>;
 export type PluginInfo = z.infer<typeof PluginInfo>;
 export type Release = z.infer<typeof Release>;
 export type PluginCard = z.infer<typeof PluginCard>;
+export type Advisory = z.infer<typeof Advisory>;
+export type ExtensionGrants = z.infer<typeof ExtensionGrants>;
+export type ExtensionContributions = z.infer<typeof ExtensionContributions>;
+export type ExtensionInfo = z.infer<typeof ExtensionInfo>;
+export type ExtensionState = z.infer<typeof ExtensionState>;
+export type ExtensionLimits = z.infer<typeof ExtensionLimits>;
+export type ExtensionsConfig = z.infer<typeof ExtensionsConfig>;

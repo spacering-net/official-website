@@ -9,7 +9,9 @@
  * its seal, its instructions, what to say to it and what it may use. A
  * plugin shows the hosts it has manifests for and what each gets, its members
  * (each one's file opens in place), what runs on its own and whether it may
- * be installed whole, and its releases.
+ * be installed whole, and its releases. A Codeg extension shows what it may
+ * do (its grants), whether it runs code, what calls for care, and whether
+ * its revision is approved.
  * "Open in Codeg" is a codeg:// link everywhere; with scripts it opens the
  * ways to get there instead (OpenInCodeg.astro).
  */
@@ -21,7 +23,7 @@ import Access from './Access.astro';
 import OpenInCodeg from './OpenInCodeg.astro';
 import { harnessDicts, pick } from '../../i18n/harness';
 import type { Lang } from '../../i18n';
-import { modelName, withoutAgentWord, type ItemDetail, type PluginPage, type VersionSummary } from '../../lib/harness';
+import { modelName, withoutAgentWord, type ExtensionPage, type ItemDetail, type PluginPage, type VersionSummary } from '../../lib/harness';
 import { compact } from '../../lib/github';
 
 interface Props {
@@ -32,8 +34,10 @@ interface Props {
   versions: VersionSummary[];
   /** a plugin's releases and other ways to install it */
   plugin?: PluginPage | null;
+  /** a Codeg extension's grants and approval */
+  extension?: ExtensionPage | null;
 }
-const { lang, item, readme, versions, plugin: pluginPage } = Astro.props;
+const { lang, item, readme, versions, plugin: pluginPage, extension: extensionPage } = Astro.props;
 const h = harnessDicts[lang];
 const t = h.item;
 const title = pick(item.title, lang) ?? item.name;
@@ -144,6 +148,14 @@ const claudeCommand = pluginPage?.claude && item.repositoryUrl?.startsWith('http
   ? `claude plugin marketplace add ${item.repositoryUrl.replace('https://github.com/', '')} && claude plugin install ${pluginPage.claude}`
   : null;
 
+// a Codeg extension: what it may do, whether it runs code, and whether this revision may be installed
+const he = h.extension;
+const ext = item.kind === 'extension' ? (extensionPage ?? null) : null;
+const contributed = ext
+  ? (Object.keys(he.parts) as (keyof typeof he.parts)[]).filter((k) => ext.info.contributes[k] > 0).map((k) => he.parts[k](ext.info.contributes[k]))
+  : [];
+const approval = ext ? (!ext.runsCode ? he.notNeeded : ext.approved ? he.approved : he.pending) : '';
+
 // files by folder, the top level first
 const folders = new Map<string, typeof install.files>();
 for (const f of install.files) {
@@ -178,6 +190,15 @@ const sections = (
         { id: 'members', label: hp.members, show: members.length > 0 },
         { id: 'permissions', label: t.permissions, show: true },
         { id: 'releases', label: hp.releases, show: releases.length > 0 },
+        { id: 'checks', label: t.checks, show: true },
+        { id: 'files', label: t.files, show: install.files.length > 0 },
+        { id: 'versions', label: t.versions, show: versions.length > 0 },
+      ]
+    : ext
+    ? [
+        { id: 'readme', label: t.description, show: !!readme || !!install.source },
+        { id: 'extension', label: he.section, show: true },
+        { id: 'permissions', label: t.permissions, show: true },
         { id: 'checks', label: t.checks, show: true },
         { id: 'files', label: t.files, show: install.files.length > 0 },
         { id: 'versions', label: t.versions, show: versions.length > 0 },
@@ -256,7 +277,7 @@ const usage = {
           </span>
           {item.repoStars !== null && item.repoStars > 0 && <span class="head__meta" title={t.stars}>★ {compact(item.repoStars)}</span>}
           {assistant?.plugin && <span class="head__meta">{h.assistant.plugin} · {assistant.plugin}</span>}
-          {plugin && item.latest.version && <span class="head__meta">{t.version} {item.latest.version}</span>}
+          {(plugin || ext) && item.latest.version && <span class="head__meta">{t.version} {item.latest.version}</span>}
           <span class="head__meta">{t.updated} {h.date(item.latest.publishedAt)}</span>
         </p>
       </header>
@@ -510,6 +531,65 @@ const usage = {
               </li>
             ))}
           </ul>
+        </section>
+      )}
+
+      {ext && (
+        <section class="section" id="extension" data-section>
+          <h2 class="eyebrow section__title">
+            {he.section}
+            <span class="section__aside">{ext.runsCode ? he.runsCode : he.declarative}</span>
+          </h2>
+          <div class="whole">
+            <dl class="whole__state">
+              <div>
+                <dt>{he.id}</dt>
+                <dd><code>{ext.info.id}</code></dd>
+              </div>
+              <div>
+                <dt>{he.codeg}</dt>
+                <dd><code>{ext.info.codeg}</code></dd>
+              </div>
+              <div>
+                <dt>{he.approval}</dt>
+                <dd class:list={[ext.runsCode && !ext.approved && 'whole__pending']}>{approval}</dd>
+              </div>
+              {contributed.length > 0 && (
+                <div>
+                  <dt>{he.contributes}</dt>
+                  <dd>{contributed.join(' · ')}</dd>
+                </div>
+              )}
+              <div>
+                <dt>{he.consent}</dt>
+                <dd><code title={ext.info.consentSha256}>{ext.info.consentSha256.slice(0, 16)}…</code></dd>
+              </div>
+            </dl>
+            {ext.highImpact.length > 0 && (
+              <>
+                <h3 class="sub">{he.highImpact}</h3>
+                <ul class="autorun">
+                  {ext.highImpact.map((k) => (
+                    <li>
+                      <span class="autorun__host">{he.impacts[k]}</span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            <h3 class="sub">{he.grants}</h3>
+            {ext.grantLines.length > 0 ? (
+              <ul class="autorun">
+                {ext.grantLines.map((line) => (
+                  <li>
+                    <code class="autorun__what">{line}</code>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p class="muted">{he.noGrants}</p>
+            )}
+          </div>
         </section>
       )}
 

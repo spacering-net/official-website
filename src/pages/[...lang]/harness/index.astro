@@ -3,7 +3,7 @@
 import Layout from '../../../layouts/Harness.astro';
 import Browse from '../../../components/harness/Browse.astro';
 import { harnessDicts } from '../../../i18n/harness';
-import { browseState, cacheable, loadBrowse, withQuery, pluginsOn } from '../../../lib/harness';
+import { browseState, cacheable, loadBrowse, withQuery, pluginsOn, extensionsOn } from '../../../lib/harness';
 
 export const prerender = false;
 
@@ -17,7 +17,9 @@ const paths = { en: withQuery('/harness/', state, { cursor: state.cursor }), zh:
 const filtered = !!(state.q || state.cursor || state.runtime || state.tag || state.sort !== 'popular');
 const n = (v: number) => v.toLocaleString(lang === 'zh' ? 'zh-CN' : 'en');
 // what is on the shelves, by kind, largest first
-const shares = (['plugin', 'skill', 'mcp', 'prompt', 'assistant', 'connector'] as const)
+const shares = (['plugin', 'extension', 'skill', 'mcp', 'prompt', 'assistant', 'connector'] as const)
+  // extensions only while their switch is on (HARNESS_EXTENSIONS)
+  .filter((k) => k !== 'extension' || extensionsOn())
   .map((k) => ({ k, n: counts[`kind:${k}`] ?? 0 }))
   .filter((s) => s.n > 0)
   .sort((a, b) => b.n - a.n);

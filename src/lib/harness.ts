@@ -9,6 +9,7 @@ import {
   getPublisher,
   getReleases,
   getVersions,
+  hiddenKinds,
   KINDS,
   listItems,
   listTags,
@@ -24,14 +25,18 @@ import {
   type TagInfo,
   type VersionSummary,
 } from '../../api/harness/catalog';
+import { extensionPage, type ExtensionPage } from '../../api/harness/extension';
 import type { ItemKind } from '../../api/harness/model';
 
-export type { AssistantCard, AssistantInfo, ItemDetail, ItemList, ItemSummary, PromptCard, PublisherInfo, Release, TagInfo, VersionSummary };
+export type { AssistantCard, AssistantInfo, ExtensionPage, ItemDetail, ItemList, ItemSummary, PromptCard, PublisherInfo, Release, TagInfo, VersionSummary };
 export { modelName } from '../../api/harness/prompt';
 export { roleText, withoutAgentWord } from '../../api/harness/assistant';
 
 /** plugins are on the shelves and Codeg may install them (HARNESS_PLUGINS) */
 export const pluginsOn = (): boolean => env.HARNESS_PLUGINS === 'on';
+
+/** Codeg extensions are on the shelves and imported (HARNESS_EXTENSIONS) */
+export const extensionsOn = (): boolean => env.HARNESS_EXTENSIONS === 'on';
 
 export interface BrowseState {
   q: string;
@@ -51,7 +56,8 @@ export function browseState(url: URL): BrowseState {
   return {
     q: (p.get('q') ?? '').trim().slice(0, 200),
     // plugins are a kind of the shelves once the switch puts them there (docs/harness-plugins.md, section 10)
-    kind: (KINDS as readonly string[]).includes(kind ?? '') && (kind !== 'plugin' || pluginsOn()) ? (kind as ItemKind) : undefined,
+    // and extensions, once theirs does
+    kind: (KINDS as readonly string[]).includes(kind ?? '') && (kind !== 'plugin' || pluginsOn()) && (kind !== 'extension' || extensionsOn()) ? (kind as ItemKind) : undefined,
     runtime: word(p.get('runtime'), 20),
     tag: word(p.get('tag'), 40),
     sort: SORTS.includes(sort as BrowseState['sort']) ? (sort as BrowseState['sort']) : 'popular',
@@ -70,7 +76,9 @@ export function withQuery(path: string, state: BrowseState, change: Partial<Reco
 export async function loadBrowse(state: BrowseState, publisher?: string): Promise<{ list: ItemList; tags: TagInfo[]; counts: Record<string, number> }> {
   const db = env.HARNESS_DB;
   // with a kind chosen, the tags count within it
-  const [list, tags, counts] = await Promise.all([listItems(db, { ...state, q: state.q || undefined, publisher }), listTags(db, state.kind), facetCounts(db)]);
+  const hide = hiddenKinds(env);
+  // a kind whose switch is off is in no list and no count
+  const [list, tags, counts] = await Promise.all([listItems(db, { ...state, q: state.q || undefined, publisher, hide }), listTags(db, state.kind, hide), facetCounts(db, hide)]);
   return { list, tags, counts };
 }
 
@@ -117,11 +125,12 @@ async function loadPlugin(item: ItemDetail, publisher: string, name: string): Pr
 export async function loadItem(
   publisher: string,
   name: string,
-): Promise<{ item: ItemDetail; readme: string | null; versions: VersionSummary[]; plugin: PluginPage | null } | null> {
+): Promise<{ item: ItemDetail; readme: string | null; versions: VersionSummary[]; plugin: PluginPage | null; extension: ExtensionPage | null } | null> {
   const db = env.HARNESS_DB;
   const item = await getItem(db, publisher, name);
   if (!item) return null;
-  const [versions, readme, plugin] = await Promise.all([
+  const info = item.kind === 'extension' ? item.install.extension : undefined;
+  const [versions, readme, plugin, extension] = await Promise.all([
     getVersions(db, publisher, name),
     (async () => {
       const key = item.readme ? await db.prepare('SELECT readme FROM item_versions WHERE item_id = ?1 AND revision = ?2').bind(item.id, item.latest.revision).first<{ readme: string | null }>() : null;
@@ -129,8 +138,10 @@ export async function loadItem(
       return object ? object.text() : null;
     })(),
     item.kind === 'plugin' ? loadPlugin(item, publisher, name) : null,
+    // what it may do, whether it runs code, and whether its latest revision may be installed
+    info ? extensionPage(db, item.id, info, item.latest.revision) : null,
   ]);
-  return { item, readme, versions: versions ?? [], plugin };
+  return { item, readme, versions: versions ?? [], plugin, extension };
 }
 
 export const loadPublisher = (handle: string): Promise<PublisherInfo | null> => getPublisher(env.HARNESS_DB, handle);
@@ -144,7 +155,10 @@ export async function loadPublisherKinds(handle: string): Promise<Record<string,
     .bind(handle.toLowerCase())
     .all<{ kind: string; n: number }>();
   const counts: Record<string, number> = { all: 0 };
+  const hide: string[] = hiddenKinds(env);
   for (const r of results) {
+    // a kind whose switch is off is on no shelf
+    if (hide.includes(r.kind)) continue;
     counts[`kind:${r.kind}`] = r.n;
     counts.all += r.n;
   }
