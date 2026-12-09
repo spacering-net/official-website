@@ -124,7 +124,7 @@
     // Codeg extensions (kind 'extension', api/harness/extension.ts; Codeg's plan, section 10.2).
     // Off: no extension is imported, none is on the shelves, and /config names neither the kind
     // nor `extensions`.
-    "HARNESS_EXTENSIONS": "off"
+    "HARNESS_EXTENSIONS": "on"
   },
   "triggers": {
     // daily: clear expired sign-in states and sessions, refresh Harness skill
