@@ -82,7 +82,8 @@ export interface ExtensionProblem {
    * invalid_agent, empty_theme, invalid_cron, invalid_recommendation);
    * file_missing, not_a_file (a file the manifest names); invalid_tree
    * (with the tree hash's error code as `detail`);
-   * id_publisher (the id's publisher is not the item's), publisher_domain (a
+   * id_publisher (the id's publisher is not the item's, or is a prefix
+   * EXTENSION_ID_PREFIXES gives another publisher), publisher_domain (a
    * publisher named by a domain cannot publish extensions yet), id_changed
    * (the item is bound to another id), id_taken (another item is bound to
    * this id), not_extension (the folder is another kind of item here);
@@ -882,10 +883,19 @@ export function extensionLimitProblems(files: PackageFile[], manifest: Extension
 }
 
 /**
+ * Id prefixes (an id's publisher part) that belong to a publisher other than
+ * the one of that name, set by the maintainers: `codeg.*` is Codeg's own
+ * extensions, published from the spacering-net organization, and no one
+ * else's, a GitHub account named codeg included.
+ */
+export const EXTENSION_ID_PREFIXES: ReadonlyMap<string, string> = new Map([['codeg', 'spacering-net']]);
+
+/**
  * Whether the manifest's id may be this item's: its publisher part is the
- * item's publisher (`publisher.handle`), and the item, if it is bound
- * already (`bound`), is bound to this same id. Another item bound to the id
- * is the store's to find (items.extension_id is unique).
+ * item's publisher (`publisher.handle`), or a prefix EXTENSION_ID_PREFIXES
+ * gives that publisher (a prefix there is no one else's), and the item, if
+ * it is bound already (`bound`), is bound to this same id. Another item bound
+ * to the id is the store's to find (items.extension_id is unique).
  */
 export function extensionIdProblem(manifestId: string, publisher: PublisherRef, bound: string | null): ExtensionProblem | null {
   // an id's publisher has no dot, a domain's handle does: such a publisher cannot be bound to one yet (D75)
@@ -893,7 +903,11 @@ export function extensionIdProblem(manifestId: string, publisher: PublisherRef, 
     return { code: 'publisher_domain', path: '/id', detail: `extensions are published under a GitHub account's name for now; ${publisher.handle} is a domain` };
   }
   const own = manifestId.slice(0, manifestId.indexOf('.'));
-  if (own !== publisher.handle) return { code: 'id_publisher', path: '/id', detail: `the id ${manifestId} names publisher ${own}; the item is ${publisher.handle}'s` };
+  const owner = EXTENSION_ID_PREFIXES.get(own) ?? own;
+  if (owner !== publisher.handle) {
+    const whose = owner === own ? `names publisher ${own}` : `is in ${own}.*, which is ${owner}'s`;
+    return { code: 'id_publisher', path: '/id', detail: `the id ${manifestId} ${whose}; the item is ${publisher.handle}'s` };
+  }
   if (bound !== null && bound !== manifestId) return { code: 'id_changed', path: '/id', detail: `the item is ${bound}; an extension id never changes` };
   return null;
 }

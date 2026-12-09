@@ -6,12 +6,13 @@
 //
 //   node --import ./tests/harness/register.mjs scripts/ext-fixtures/seed.mjs \
 //        --examples-repo /Users/xggz/work/codeg-extensions --ref fixtures/cp-<n> \
-//        --state /Users/xggz/work/ext-e2e/srn [--examples a,b] [--approve command-guard] [--publisher codeg] [--keep]
+//        --state /Users/xggz/work/ext-e2e/srn [--examples a,b] [--approve command-guard] [--publisher spacering-net] [--keep]
 //
 // - Every top-level `<dir>/dist/codeg-extension.json` of the ref is an example (or those --examples names);
 //   its package is `<dir>/dist` as committed (git, not the working tree).
-// - The publisher is a GitHub account named after the ids' publisher (`codeg`: D75, a domain handle cannot
-//   publish extensions yet); the repository `<publisher>/codeg-extension-examples`, MIT.
+// - The publisher is the GitHub account the examples' `codeg.*` ids belong to (spacering-net, by
+//   EXTENSION_ID_PREFIXES; D75: a domain handle cannot publish extensions yet); the repository
+//   `<publisher>/codeg-extension-examples`, MIT.
 // - Items are put on the shelves whatever the checks decided (a fixture, not a moderation test): status
 //   'public', search rows and facet counts rebuilt.
 // - --approve (default command-guard) approves those code extensions at their tree hash (exec_approvals);
@@ -71,7 +72,7 @@ const isCode = (grantsJson) => (JSON.parse(grantsJson).execution ?? []).length >
  * Seeds `state` from `ref` of `examplesRepo`; resolves to the summary. `approve` names example directories
  * (null: the default, `command-guard` when it is there); approving one that is not seeded is an error.
  */
-export async function seed({ examplesRepo, ref, state, examples = null, approve = null, publisher = 'codeg', keep = false, log = () => {} }) {
+export async function seed({ examplesRepo, ref, state, examples = null, approve = null, publisher = 'spacering-net', keep = false, log = () => {} }) {
   const commit = git(examplesRepo, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
   const committedAt = git(examplesRepo, ['show', '-s', '--format=%cI', commit]);
   if (!keep) rmSync(join(state, 'r2'), { recursive: true, force: true });
@@ -171,12 +172,12 @@ async function main() {
       state: { type: 'string' },
       examples: { type: 'string' },
       approve: { type: 'string' },
-      publisher: { type: 'string', default: 'codeg' },
+      publisher: { type: 'string', default: 'spacering-net' },
       keep: { type: 'boolean', default: false },
     },
   });
   if (!values.ref || !values.state) {
-    process.stderr.write('usage: seed.mjs --ref fixtures/cp-<n> --state <dir> [--examples-repo <path>] [--examples a,b] [--approve a,b] [--publisher codeg] [--keep]\n');
+    process.stderr.write('usage: seed.mjs --ref fixtures/cp-<n> --state <dir> [--examples-repo <path>] [--examples a,b] [--approve a,b] [--publisher spacering-net] [--keep]\n');
     process.exit(2);
   }
   const list = (text) => (text === undefined ? null : text.split(',').map((s) => s.trim()).filter(Boolean));

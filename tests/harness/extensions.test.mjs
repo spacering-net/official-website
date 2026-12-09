@@ -349,6 +349,37 @@ test('an extension id whose publisher is not the item publisher is refused', asy
   assert.equal(extensionIdProblem('other.board', ACME, null)?.code, 'id_publisher');
 });
 
+test("an id prefix the maintainers give a publisher is that publisher's alone (codeg.* is spacering-net's)", async (t) => {
+  const manifest = JSON.parse(linear()['codeg-extension.json']);
+  const codegId = linear('', { 'codeg-extension.json': JSON.stringify({ ...manifest, id: 'codeg.linear-board' }) });
+
+  const e = apiEnv();
+  fakeGithub(t, 'spacering-net/linear').commit(codegId);
+  const result = await run(e, 'spacering-net/linear');
+  assert.deepEqual(rejected(result), []);
+  const item = itemOf(e, 'codeg.linear-board');
+  assert.equal(item.name, 'linear-board');
+  assert.equal(rows(e, 'SELECT handle FROM publishers WHERE id = ?', item.publisher_id)[0].handle, 'spacering-net');
+
+  // a GitHub account named codeg cannot publish codeg.* ids
+  const other = apiEnv();
+  fakeGithub(t, 'codeg/linear').commit(codegId);
+  const refused = await run(other, 'codeg/linear');
+  assert.match(rejected(refused).join('\n'), /id_publisher/);
+  assert.equal(itemOf(other, 'codeg.linear-board'), undefined);
+
+  const SPACERING = { kind: 'github', handle: 'spacering-net', name: 'spacering-net', githubLogin: 'spacering-net', githubId: 2 };
+  const CODEG = { kind: 'github', handle: 'codeg', name: 'codeg', githubLogin: 'codeg', githubId: 3 };
+  assert.equal(extensionIdProblem('codeg.board', SPACERING, null), null);
+  assert.equal(extensionIdProblem('spacering-net.board', SPACERING, null), null);
+  assert.equal(extensionIdProblem('codeg.board', CODEG, null)?.code, 'id_publisher');
+  assert.match(extensionIdProblem('codeg.board', CODEG, null).detail, /codeg\.\*, which is spacering-net's/);
+  assert.equal(extensionIdProblem('codeg.board', ACME, null)?.code, 'id_publisher');
+  // the table is not an object's keys: an id named after a property of every object is an id like any other
+  assert.equal(extensionIdProblem('constructor.board', ACME, null)?.code, 'id_publisher');
+  assert.equal(extensionIdProblem('constructor.board', { ...ACME, handle: 'constructor' }, null), null);
+});
+
 test('a domain publisher cannot bind an extension id', () => {
   const domain = { kind: 'domain', handle: 'acme.dev', name: 'acme.dev', domain: 'acme.dev' };
   assert.equal(extensionIdProblem('acme.board', domain, null)?.code, 'publisher_domain');
