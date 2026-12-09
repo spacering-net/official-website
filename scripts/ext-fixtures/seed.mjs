@@ -11,7 +11,7 @@
 // - Every top-level `<dir>/dist/codeg-extension.json` of the ref is an example (or those --examples names);
 //   its package is `<dir>/dist` as committed (git, not the working tree).
 // - The publisher is a GitHub account named after the ids' publisher (`codeg`: D75, a domain handle cannot
-//   publish extensions yet); the repository `<publisher>/codeg-extensions`, MIT.
+//   publish extensions yet); the repository `<publisher>/codeg-extension-examples`, MIT.
 // - Items are put on the shelves whatever the checks decided (a fixture, not a moderation test): status
 //   'public', search rows and facet counts rebuilt.
 // - --approve (default command-guard) approves those code extensions at their tree hash (exec_approvals);
@@ -85,8 +85,8 @@ export async function seed({ examplesRepo, ref, state, examples = null, approve 
 
   const pub = { kind: 'github', handle: publisher, name: publisher, githubLogin: publisher, githubId: 1 };
   const repo = {
-    full_name: `${publisher}/codeg-extensions`,
-    html_url: `https://github.com/${publisher}/codeg-extensions`,
+    full_name: `${publisher}/codeg-extension-examples`,
+    html_url: `https://github.com/${publisher}/codeg-extension-examples`,
     default_branch: 'main',
     stargazers_count: 0,
     archived: false,
