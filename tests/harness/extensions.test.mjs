@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { unzipSync } from 'fflate';
 import { fileURLToPath } from 'node:url';
 import { facetCounts, getItem, hiddenKinds, kindsOn, listItems, listTags } from '../../api/harness/catalog.ts';
 import {
@@ -31,7 +33,8 @@ import {
   TreeError,
   validateManifest,
 } from '../../api/harness/extension.ts';
-import { sha256, treeHash } from '../../api/harness/files.ts';
+import { buildZip, sha256, treeHash } from '../../api/harness/files.ts';
+import { readSerdeJson, SerdeJsonError } from '../../api/harness/serde-json.ts';
 import { importRepo } from '../../api/harness/importers/github.ts';
 import { EXTENSION_LIMITS, LIMITS, SERVED_EXTENSION_LIMITS } from '../../api/harness/limits.ts';
 import { recountFacets } from '../../api/harness/search.ts';
@@ -765,6 +768,140 @@ test('a runtime binary or panel spec over its limit is refused', () => {
   ];
   assert.deepEqual(extensionLimitProblems(panels, full, limits).map((p) => [p.code, p.path]), [['panel_too_large', '/contributes/panels/0/entry']]);
   assert.deepEqual(extensionLimitProblems(panels, full, EXTENSION_LIMITS), []);
+});
+
+test("a package whose archive is over Codeg's download limit is refused, though its files are not", async () => {
+  // what Codeg checks before downloading: the served zip's size against packageBytes (codeg-harness sources/srn.rs)
+  const files = [
+    { path: 'codeg-extension.json', data: enc.encode(JSON.stringify(manifest('acme.big'))), executable: false },
+    ...Array.from({ length: 50 }, (_, i) => ({ path: `media/blob-${i}.png`, data: new Uint8Array(randomBytes(1000)), executable: false })),
+  ];
+  const bytes = files.reduce((n, f) => n + f.data.length, 0);
+  const zip = buildZip(files).length;
+  assert.ok(zip > bytes);
+  const at = (packageBytes) => extensionLimitProblems(files, manifest('acme.big'), { ...EXTENSION_LIMITS, packageBytes }).map((p) => [p.code, p.detail]);
+  // the files fit exactly, the archive does not
+  assert.deepEqual(at(bytes), [['too_large', `its archive is ${zip} bytes; the limit is ${bytes}`]]);
+  assert.deepEqual(at(zip), []);
+  assert.deepEqual(at(bytes - 1).map(([code]) => code), ['too_large']);
+  const read = await readExtension('', files, ACME, null, { ...EXTENSION_LIMITS, packageBytes: zip - 1 });
+  assert.deepEqual(read.problems.map((p) => p.code), ['too_large']);
+});
+
+// ---------------------------------------------------------------------------
+// reading the manifest as Codeg's serde_json does (serde-json.ts)
+
+test("numbers are read as Codeg's serde_json reads them, not as JSON.parse does", () => {
+  // each value is what serde_json 1.0.157 (Codeg's, without float_roundtrip) reads, from a scratch program built on it;
+  // JSON.parse gives the nearest double instead
+  const vectors = [
+    ['1e-23', 1.0000000000000001e-23, 1e-23],
+    ['-3E-40', -2.9999999999999998e-40, -3e-40],
+    ['10E-290', 9.999999999999999e-290, 1e-289],
+    ['142E+293', 1.4199999999999999e295, 1.42e295],
+    ['867431e25', 8.674310000000001e30, 8.67431e30],
+    ['2.2250738585072011e-308', 2.2250738585072014e-308, 2.225073858507201e-308],
+    // the digits past a u64 are dropped, not rounded
+    ['9007199254740993.0', 9007199254740994, 9007199254740992],
+    ['0.1', 0.1, 0.1],
+    ['18446744073709551615', 18446744073709551615, 18446744073709551615],
+  ];
+  for (const [text, codeg, js] of vectors) {
+    assert.equal(readSerdeJson(text).value, codeg, text);
+    assert.equal(JSON.parse(text), js, text);
+  }
+  // integers and floats as serde_json keeps them apart: a fraction, an exponent, -0 or past i64/u64 is a float
+  const { floats } = readSerdeJson('{"a":1,"b":1.0,"c":1e0,"d":-0,"e":-1,"f":18446744073709551616,"g":-9223372036854775808,"h":-9223372036854775809,"i/j":[2.5]}');
+  assert.deepEqual([...floats].sort(), ['/b', '/c', '/d', '/f', '/h', '/i~1j/0']);
+  // what serde_json refuses
+  for (const text of ['1e400', '-1e400', '1e99999999999', '[' + '['.repeat(127) + ']'.repeat(128), '"\\ud800"', '"\\udc00 "', '"\\ud800\\u0041"', '01', '1.', '[1,]', '{"a":1,}']) {
+    assert.throws(() => readSerdeJson(text), SerdeJsonError, text);
+  }
+  // and what it takes that JSON.parse takes too
+  assert.equal(readSerdeJson('1e-99999999999').value, 0);
+  assert.equal(readSerdeJson('[' + '['.repeat(126) + ']'.repeat(127)).value.length, 1);
+  assert.equal(readSerdeJson('"\\ud83d\\ude00"').value, '\u{1f600}');
+  assert.deepEqual(readSerdeJson('{"__proto__":1,"a":1,"a":2}').value, JSON.parse('{"__proto__":1,"a":2}'));
+});
+
+test("a manifest's grants and fingerprint are computed over the numbers Codeg reads; what serde_json refuses is not taken", async () => {
+  const withTool = (minimum) =>
+    `{"format":1,"id":"acme.num","version":"1.0.0","codeg":">=0.53.0","api":1,"title":{"en":"Num"},"runtime":{"node":">=20","main":"dist/index.js"},` +
+    `"contributes":{"tools":[{"id":"t","description":{"en":"T"},"input":{"type":"object","properties":{"x":{"type":"number","minimum":${minimum}}}}}]}}`;
+  const read = async (text) => readExtension('', [{ path: 'codeg-extension.json', data: enc.encode(text), executable: false }, { path: 'dist/index.js', data: enc.encode('x'), executable: false }], ACME, null, EXTENSION_LIMITS);
+  const r = await read(withTool('1e-23'));
+  assert.deepEqual(r.problems, []);
+  assert.match(r.grantsJson, /"minimum":1\.0000000000000001e-23/);
+  // with JSON.parse's 1e-23 the fingerprint would be another one, which Codeg would not agree to
+  const parsed = grantSetOf(validateManifest(JSON.parse(withTool('1e-23'))).manifest);
+  assert.notEqual(await consentSha256(parsed, r.contentSha256), r.consentSha256);
+  assert.equal(await consentSha256(grantSetOf(validateManifest(readSerdeJson(withTool('1e-23')).value).manifest), r.contentSha256), r.consentSha256);
+  // out of range: not JSON to serde_json
+  for (const text of [withTool('1e400'), withTool('1').replace('"tools"', '"composerActions":[{"id":"a","title":{"en":"A"},"action":{"insertText":"x","args":1e400}}],"tools"')]) {
+    assert.deepEqual((await read(text)).problems.map((p) => p.code), ['manifest_unreadable']);
+  }
+  // an integer field takes no float, even a whole one (serde's u32)
+  const base = JSON.parse(withTool('1'));
+  for (const [change, at] of [
+    [(t) => t.replace('"format":1', '"format":1.0'), '/format'],
+    [(t) => t.replace('"api":1', '"api":1e0'), '/api'],
+    [(t) => t.replace('"tools"', '"settings":{"version":1.0},"tools"'), '/contributes/settings/version'],
+    [(t) => t.replace('"tools"', '"hooks":[{"event":"prompt.before","timeoutMs":1e3}],"tools"'), '/contributes/hooks/0/timeoutMs'],
+  ]) {
+    const got = await read(change(withTool('1')));
+    assert.deepEqual(got.problems.map((p) => [p.code, p.path]), [['manifest_invalid', at]]);
+  }
+  // the same as integers are taken (the hook needs its capability)
+  assert.deepEqual(validateManifest({ ...base, capabilities: ['hooks:prompt'], contributes: { ...base.contributes, settings: { version: 1 }, hooks: [{ event: 'prompt.before', timeoutMs: 1000 }] } }).problems, []);
+  // a newer format written as a float is no newer format to Codeg (Value::as_u64), only a malformed one
+  assert.deepEqual((await read(withTool('1').replace('"format":1', '"format":2.0'))).problems.map((p) => p.code), ['manifest_invalid']);
+});
+
+test('file names keep the code points they have, so what the manifest names is found, hashed and served as Codeg sees it', async (t) => {
+  const nfd = 'timeline/cafe\u0301.json';
+  const m = fixture('samples/manifest-phase2.json');
+  m.contributes.timelineItems[0].spec = nfd;
+  const raw = [
+    ['codeg-extension.json', JSON.stringify(m)],
+    ['dist/index.js', 'x'],
+    ['ui/report.html', 'x'],
+    ['ui/csv.html', 'x'],
+    ['panels/issues.json', '{}'],
+    [nfd, '{}'],
+  ].map(([path, text]) => ({ path, data: enc.encode(text), type: 'file' }));
+  const n = normalizeExtensionPackage(raw, EXTENSION_LIMITS);
+  assert.deepEqual(n.problems, []);
+  assert.ok(n.files.some((f) => f.path === nfd));
+  const r = await readExtension('', n.files, ACME, null, EXTENSION_LIMITS);
+  assert.deepEqual(r.problems, []);
+  // the tree hash is over the names as they are, as Codeg hashes the unpacked archive
+  assert.equal(r.contentSha256, await codegTreeHash(n.files.map((f) => ({ type: 'file', ...f }))));
+  // and the archive keeps them
+  const names = Object.keys(unzipSync(buildZip(n.files)));
+  assert.ok(names.includes(nfd));
+  assert.ok(!names.includes(nfd.normalize('NFC')));
+  // a reference in another normal form than the file is missing, as in Codeg
+  m.contributes.timelineItems[0].spec = nfd.normalize('NFC');
+  raw[0].data = enc.encode(JSON.stringify(m));
+  const other = await readExtension('', normalizeExtensionPackage(raw, EXTENSION_LIMITS).files, ACME, null, EXTENSION_LIMITS);
+  assert.deepEqual(other.problems.map((p) => [p.code, p.path]), [['file_missing', '/contributes/timelineItems/0/spec']]);
+  // other packages still have their names in NFC
+  assert.equal(normalizePackage([{ path: nfd, data: enc.encode('{}'), type: 'file' }], { stripWrapper: false }).files[0].path, nfd.normalize('NFC'));
+  // through the import, too: the manifest names the file as it is
+  m.contributes.timelineItems[0].spec = nfd;
+  raw[0].data = enc.encode(JSON.stringify(m));
+  const e = apiEnv();
+  const gh = fakeGithub(t);
+  gh.commit(Object.fromEntries(raw.map((f) => [f.path, new TextDecoder().decode(f.data)])));
+  const result = await run(e);
+  assert.deepEqual(rejected(result), []);
+  const files = rows(e, 'SELECT path FROM version_files f JOIN item_versions v ON v.id = f.version_id JOIN items i ON i.id = v.item_id WHERE i.extension_id = ?', 'acme.workbench').map((f) => f.path);
+  assert.ok(files.includes(nfd) && !files.includes(nfd.normalize('NFC')), JSON.stringify(files));
+  // the archive served for it has the name the manifest names, and Codeg's tree hash over what it unpacks is the version's
+  const v = rows(e, 'SELECT v.archive_sha256, v.content_sha256 FROM item_versions v JOIN items i ON i.id = v.item_id WHERE i.extension_id = ?', 'acme.workbench')[0];
+  const served = unzipSync(e.HARNESS_FILES.objects.get(`archives/${v.archive_sha256}.zip`));
+  assert.ok(nfd in served);
+  assert.equal(await codegTreeHash(Object.entries(served).map(([path, data]) => ({ type: 'file', path, data, executable: false }))), v.content_sha256);
 });
 
 // ---------------------------------------------------------------------------

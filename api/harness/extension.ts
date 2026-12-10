@@ -1,8 +1,9 @@
 import { Validator, type OutputUnit, type Schema } from '@cfworker/json-schema';
-import { asText, sha256, type PackageFile } from './files';
+import { asText, buildZip, sha256, type PackageFile } from './files';
 import type { Repo } from './importers/github';
 import { licenseFromText, REDISTRIBUTABLE, SERVED_EXTENSION_LIMITS } from './limits';
 import { MANIFEST_SCHEMA } from './manifest-schema';
+import { readSerdeJson, type SerdeJson } from './serde-json';
 import { excerpt } from './markdown';
 import { listingOf, type Checks } from './model';
 import { normalizePackage, type RawFile } from './package';
@@ -441,13 +442,15 @@ const GENERAL_LIMITS = new Set(['too_many_files', 'too_large', 'file_too_large',
 
 /**
  * An extension's files in normal form (package.ts normalizePackage's rules:
- * NFC paths, no links, clutter and personal files dropped), checked against
+ * no links, clutter and personal files dropped), checked against
  * the extension limits instead of the general ones: here the whole package
  * and the number of files; one platform's runtime binary and one panel spec
  * by extensionLimitProblems, once the manifest says which files they are.
  */
 export function normalizeExtensionPackage(input: RawFile[], limits: ExtensionLimits): { files: PackageFile[]; dropped: { path: string; reason: 'clutter' | 'personal' }[]; problems: ExtensionProblem[] } {
-  const n = normalizePackage(input, { stripWrapper: false });
+  // paths as they are, not in NFC: Codeg keeps an archive's names (unpack.rs), finds what the manifest names by them
+  // and hashes them, so a name in another normal form than the manifest's reference would be missing after install
+  const n = normalizePackage(input, { stripWrapper: false, nfc: false });
   const problems: ExtensionProblem[] = n.errors.filter((e) => !GENERAL_LIMITS.has(e.code)).map((e) => (e.path === undefined ? { code: e.code } : { code: e.code, path: e.path }));
   const bytes = n.files.reduce((s, f) => s + f.data.length, 0);
   if (bytes > limits.packageBytes) problems.push({ code: 'too_large', detail: `${bytes} bytes; the limit is ${limits.packageBytes}` });
@@ -463,14 +466,15 @@ const seg = (s: string) => s.replace(/~/g, '~0').replace(/\//g, '~1');
  * found on the manifest as written, before its shape is checked: they win
  * over any other problem, so the message is "needs a newer Codeg".
  */
-function newerCodeg(m: Record<string, unknown>): ExtensionProblem[] {
+function newerCodeg(m: Record<string, unknown>, floats: ReadonlySet<string>): ExtensionProblem[] {
   const out: ExtensionProblem[] = [];
-  const whole = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0;
-  if (whole(m.format) && !MANIFEST_FORMATS.includes(m.format) && m.format > Math.max(...MANIFEST_FORMATS)) {
+  // Value::as_u64: an integer written as one (`2`, not `2.0`)
+  const u64 = (v: unknown, at: string): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0 && !floats.has(at);
+  if (u64(m.format, '/format') && !MANIFEST_FORMATS.includes(m.format) && m.format > Math.max(...MANIFEST_FORMATS)) {
     // a newer format may change everything else: only this is told
     return [{ code: 'format_unknown', path: '/format', detail: `needs a newer Codeg: manifest format ${m.format}` }];
   }
-  if (whole(m.api) && m.api > Math.max(...EXTENSION_APIS)) out.push({ code: 'api_unknown', path: '/api', detail: `needs a newer Codeg: extension API ${m.api}` });
+  if (u64(m.api, '/api') && m.api > Math.max(...EXTENSION_APIS)) out.push({ code: 'api_unknown', path: '/api', detail: `needs a newer Codeg: extension API ${m.api}` });
   if (Array.isArray(m.capabilities)) {
     m.capabilities.forEach((c, i) => {
       if (typeof c === 'string' && !KNOWN_CAPABILITIES.has(c)) out.push({ code: 'capability_unknown', path: `/capabilities/${i}`, detail: `needs a newer Codeg: capability ${c}` });
@@ -1131,26 +1135,54 @@ function mountProblems(c: ContributesPart): ExtensionProblem[] {
   return out;
 }
 
-/** The manifest in a package's files, checked against Codeg's manifest schema and rules; null with the problems when it is not one. */
-export function validateManifest(value: unknown): { manifest: ExtensionManifest | null; problems: ExtensionProblem[] } {
+/**
+ * The manifest's integer fields (`u32` in Codeg's types: the schema's
+ * `"type": "integer"`), which serde refuses a float for, even a whole one
+ * (`1.0`, `1e3`).
+ */
+function integerFields(m: ExtensionManifest): string[] {
+  const c = contributesOf(m);
+  return ['/format', '/api', ...(c.settings ? ['/contributes/settings/version'] : []), ...(c.hooks ?? []).map((_, i) => `/contributes/hooks/${i}/timeoutMs`)];
+}
+
+/**
+ * The manifest in a package's files, checked against Codeg's manifest schema
+ * and rules; null with the problems when it is not one. `floats` are the
+ * numbers serde_json reads as floats (readSerdeJson), for a value read from
+ * a file; a value built here has none.
+ */
+export function validateManifest(value: unknown, floats: ReadonlySet<string> = new Set()): { manifest: ExtensionManifest | null; problems: ExtensionProblem[] } {
   if (!isObject(value)) return { manifest: null, problems: [{ code: 'manifest_invalid', path: '', detail: 'the manifest is not a JSON object' }] };
   // what only a newer Codeg knows comes first: the author is told to wait for it, not to fix the rest
-  const newer = newerCodeg(value);
+  const newer = newerCodeg(value, floats);
   if (newer.length) return { manifest: null, problems: newer };
   const read = withAliases(value);
   const result = schemaValidator().validate(read);
   if (!result.valid) return { manifest: null, problems: [result.errors.length ? schemaProblem(result.errors) : { code: 'manifest_invalid', path: '', detail: 'not a manifest' }] };
   const manifest = read as unknown as ExtensionManifest;
+  const float = integerFields(manifest).find((at) => floats.has(at));
+  if (float) return { manifest: null, problems: [{ code: 'manifest_invalid', path: float, detail: 'invalid type: floating point, expected u32' }] };
   const problems = manifestRules(manifest);
   return { manifest: problems.length ? null : manifest, problems };
 }
 
-/** The size limits a checked manifest's package goes over (runtime binaries and panel specs by the paths the manifest names). */
+/**
+ * The size limits a checked manifest's package goes over, as Codeg checks
+ * them installing it from here: the zip served for it (files.ts buildZip)
+ * against packageBytes before it is downloaded (codeg-harness
+ * sources/srn.rs download), then the unpacked bytes and the number of files
+ * (unpack_limits), and each platform's runtime binary and each declarative
+ * panel's spec by the paths the manifest names (validate_package).
+ */
 export function extensionLimitProblems(files: PackageFile[], manifest: ExtensionManifest, limits: ExtensionLimits): ExtensionProblem[] {
   const out: ExtensionProblem[] = [];
   const size = new Map(files.map((f) => [f.path, f.data.length]));
   const bytes = files.reduce((s, f) => s + f.data.length, 0);
   if (bytes > limits.packageBytes) out.push({ code: 'too_large', path: '', detail: `${bytes} bytes; the limit is ${limits.packageBytes}` });
+  else {
+    const zipped = archiveBytes(files, bytes, limits.packageBytes);
+    if (zipped > limits.packageBytes) out.push({ code: 'too_large', path: '', detail: `its archive is ${zipped} bytes; the limit is ${limits.packageBytes}` });
+  }
   if (files.length > limits.files) out.push({ code: 'too_many_files', path: '', detail: `${files.length} files; the limit is ${limits.files}` });
   for (const [platform, p] of Object.entries(manifest.runtime?.binary ?? {})) {
     const n = size.get(p);
@@ -1162,6 +1194,19 @@ export function extensionLimitProblems(files: PackageFile[], manifest: Extension
     if (n !== undefined && n > limits.panelSpecBytes) out.push({ code: 'panel_too_large', path: `/contributes/panels/${i}/entry`, detail: `panel ${JSON.stringify(p.id)}'s spec is ${n} bytes; the limit is ${limits.panelSpecBytes}` });
   });
   return out;
+}
+
+/**
+ * The size of the zip a package is served as, when it may be over `limit`;
+ * otherwise a bound below it. A zip is its files' bytes and a little more
+ * (deflate keeps a block it cannot shrink as it is: 5 bytes per 64 KiB),
+ * plus a local and a central header with the name per file (76 bytes and
+ * twice the name) and 22 bytes at the end: only a package that bound puts
+ * over the limit is zipped to measure it.
+ */
+function archiveBytes(files: PackageFile[], bytes: number, limit: number): number {
+  const bound = bytes + Math.ceil(bytes / 1000) + files.reduce((n, f) => n + 2 * enc.encode(f.path).length + 128, 0) + 22;
+  return bound <= limit ? bound : buildZip(files).length;
 }
 
 /**
@@ -1266,17 +1311,17 @@ export async function readExtension(root: string, files: PackageFile[], publishe
     out.problems.push({ code: 'manifest_missing', path: EXTENSION_MANIFEST });
     return out;
   }
-  // a UTF-8 byte order mark is skipped, as Codeg does
+  // a UTF-8 byte order mark is skipped (asText's decoder does it), as Codeg does; then the JSON is read as Codeg's serde_json reads it
   const text = asText(file.data);
-  let value: unknown;
+  let json: SerdeJson;
   try {
     if (text === null) throw new Error('not UTF-8 text');
-    value = JSON.parse(text.replace(/^\uFEFF/, ''));
+    json = readSerdeJson(text);
   } catch (err) {
     out.problems.push({ code: 'manifest_unreadable', path: EXTENSION_MANIFEST, detail: String(err instanceof Error ? err.message : err).slice(0, 200) });
     return out;
   }
-  const { manifest, problems } = validateManifest(value);
+  const { manifest, problems } = validateManifest(json.value, json.floats);
   out.problems.push(...problems);
   if (!manifest) return out;
   const idProblem = extensionIdProblem(manifest.id, publisher, bound);

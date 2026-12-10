@@ -1,7 +1,7 @@
 import { zipSync, type Zippable } from 'fflate';
 import { hex } from '../ids';
 
-/** A file of a package: its path from the package root ('/'-separated, NFC), bytes, and executable bit. */
+/** A file of a package: its path from the package root ('/'-separated; NFC, except an extension's, which keeps its names as written), bytes, and executable bit. */
 export interface PackageFile {
   path: string;
   data: Uint8Array;

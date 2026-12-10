@@ -36,16 +36,18 @@ const enc = new TextEncoder();
  * them in normal form: paths in NFC with '/' separators, clutter and personal
  * files removed, and a lone wrapper directory around everything stripped
  * (people zip the folder, not its contents). Errors are listed, not thrown;
- * a package with any cannot be published.
+ * a package with any cannot be published. With `nfc: false` the paths keep
+ * the code points they have (a Codeg extension: Codeg reads its files by the
+ * names in its archive, as its manifest spells them, and hashes those).
  */
-export function normalizePackage(input: RawFile[], { stripWrapper }: { stripWrapper: boolean }): Normalized {
+export function normalizePackage(input: RawFile[], { stripWrapper, nfc = true }: { stripWrapper: boolean; nfc?: boolean }): Normalized {
   const errors: FormatError[] = [];
   const dropped: Normalized['dropped'] = [];
   let files: (RawFile & { path: string })[] = [];
 
   for (const f of input) {
     if (f.type === 'dir') continue;
-    const path = f.path.normalize('NFC').replace(/\\/g, '/').replace(/\/{2,}/g, '/').replace(/\/$/, '');
+    const path = (nfc ? f.path.normalize('NFC') : f.path).replace(/\\/g, '/').replace(/\/{2,}/g, '/').replace(/\/$/, '');
     if (f.type && f.type !== 'file') {
       errors.push({ code: f.type === 'symlink' || f.type === 'hardlink' ? 'link' : 'special_file', path });
       continue;
