@@ -534,6 +534,37 @@ test('every manifest Codeg takes is taken, every one it refuses is refused', () 
   assert.deepEqual(grantSetOf(validateManifest(url).manifest), grantSetOf(fixture('samples/manifest-native.json')));
 });
 
+test('the workspace hooks and events need the workspace capabilities, as in Codeg', () => {
+  const withHook = (event, capabilities) =>
+    variant('manifest-full.json', (m) => {
+      m.contributes.hooks = [{ event }];
+      m.contributes.events = [];
+      m.capabilities = capabilities;
+    });
+  const withEvent = (event, capabilities) =>
+    variant('manifest-full.json', (m) => {
+      m.contributes.hooks = [];
+      m.contributes.events = [event];
+      m.capabilities = capabilities;
+    });
+  for (const event of ['worktree.create.before', 'workspace.open.before', 'conversation.create.before']) {
+    assert.deepEqual(codesOf(withHook(event, ['hooks:workspace'])), [], event);
+    assert.deepEqual(codesOf(withHook(event, ['hooks:prompt'])), ['missing_capability'], event);
+  }
+  for (const event of ['workspace.opened', 'workspace.closed', 'workspace.archived', 'worktree.created', 'worktree.archived', 'conversation.created']) {
+    assert.deepEqual(codesOf(withEvent(event, ['events:workspace'])), [], event);
+  }
+  assert.deepEqual(codesOf(withEvent('conversation.created', ['events:conversation'])), ['missing_capability']);
+  assert.deepEqual(codesOf(withEvent('conversation.changed', ['events:conversation'])), []);
+});
+
+test("a contribution Codeg knows but Harness does not take yet is refused", () => {
+  const m = variant('manifest-full.json', (m) => (m.contributes.slashCommands = [{ id: 'x', name: 'x', title: { en: 'X' } }]));
+  const { manifest, problems } = validateManifest(m);
+  assert.equal(manifest, null);
+  assert.ok(problems.some((p) => p.code === 'contribution_not_taken' && p.path === '/contributes/slashCommands'), JSON.stringify(problems));
+});
+
 test('an unknown format, api, capability, hook, event or contribution is refused', () => {
   assert.ok(KNOWN_CAPABILITIES.has('hooks:prompt') && KNOWN_HOOKS.has('prompt.before') && KNOWN_EVENTS.has('turn.completed') && KNOWN_CONTRIBUTIONS.has('panels'));
   const unknown = [

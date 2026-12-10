@@ -72,7 +72,9 @@ export interface ExtensionProblem {
    * manifest_missing, manifest_unreadable, manifest_invalid (with `detail`:
    * what Codeg's validation says), format_unknown, api_unknown,
    * capability_unknown, hook_unknown, event_unknown, contribution_unknown,
-   * platform_unknown (each: a name only a newer Codeg knows), and the rules
+   * platform_unknown (each: a name only a newer Codeg knows),
+   * contribution_not_taken (a kind Codeg knows that Harness does not take
+   * yet: TAKEN_CONTRIBUTIONS), and the rules
    * Codeg checks a manifest against beyond its schema (requires_runtime,
    * missing_capability, duplicate_id, no_placements, duplicate_placement,
    * nav_without_page, multiple_nav_panels, too_many_panel_actions,
@@ -287,9 +289,33 @@ export const KNOWN_CONTRIBUTIONS = new Set(Object.keys(DEFS.Contributes?.propert
 /** platform keys (platform_key.rs PlatformKey) */
 export const PLATFORM_KEYS: ReadonlySet<string> = new Set(['darwin-aarch64', 'darwin-x86_64', 'linux-aarch64', 'linux-x86_64', 'windows-aarch64', 'windows-x86_64']);
 
-/** The capability a hook or an event needs: `hooks:<first part>`, `events:<first part>` (capability.rs required_capability). */
-const hookCapability = (event: string) => `hooks:${event.split('.')[0]}`;
-const eventCapability = (event: string) => `events:${event.split('.')[0]}`;
+/**
+ * The contributions Harness takes. Codeg's other kinds (its phase-two mount
+ * points: timelineItems, slashCommands, sidebarViews, ...) come with rules of
+ * validate.rs not mirrored here yet, so a package with one is refused
+ * (`contribution_not_taken`) rather than listed and refused at install.
+ */
+const TAKEN_CONTRIBUTIONS: ReadonlySet<string> = new Set(['settings', 'tools', 'commands', 'panels', 'statusBar', 'hooks', 'events', 'mcp', 'agents', 'themes', 'terminalThemes', 'quickMessages', 'automationTemplates']);
+
+/**
+ * The capability a hook or an event needs (capability.rs required_capability):
+ * `hooks:<first part>`, `events:<first part>`, except the workspace ones.
+ */
+const HOOK_CAPABILITIES: Readonly<Record<string, string>> = {
+  'worktree.create.before': 'hooks:workspace',
+  'workspace.open.before': 'hooks:workspace',
+  'conversation.create.before': 'hooks:workspace',
+};
+const EVENT_CAPABILITIES: Readonly<Record<string, string>> = {
+  'workspace.opened': 'events:workspace',
+  'workspace.closed': 'events:workspace',
+  'workspace.archived': 'events:workspace',
+  'worktree.created': 'events:workspace',
+  'worktree.archived': 'events:workspace',
+  'conversation.created': 'events:workspace',
+};
+const hookCapability = (event: string) => (Object.hasOwn(HOOK_CAPABILITIES, event) ? HOOK_CAPABILITIES[event] : `hooks:${event.split('.')[0]}`);
+const eventCapability = (event: string) => (Object.hasOwn(EVENT_CAPABILITIES, event) ? EVENT_CAPABILITIES[event] : `events:${event.split('.')[0]}`);
 
 const MAX_HOOK_TIMEOUT_MS = 10_000;
 const MAX_STATUS_BAR_ITEMS = 3;
@@ -696,6 +722,10 @@ function manifestRules(m: ExtensionManifest): ExtensionProblem[] {
   });
   (c.automationTemplates ?? []).forEach((t, i) => icon(`/contributes/automationTemplates/${i}/icon`, t.icon));
   if (c.settings && c.settings.version > U32_MAX) bad('manifest_invalid', '/contributes/settings/version', 'settings.version is too large');
+
+  for (const k of Object.keys(c)) {
+    if (KNOWN_CONTRIBUTIONS.has(k) && !TAKEN_CONTRIBUTIONS.has(k)) bad('contribution_not_taken', `/contributes/${seg(k)}`, `Harness does not take ${k} yet`);
+  }
 
   // validate.rs check_runtime_only
   if (!rt) {
