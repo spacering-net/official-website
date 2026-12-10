@@ -1265,11 +1265,11 @@ export function contributionCounts(manifest: ExtensionManifest): ExtensionContri
 function referenceProblems(files: PackageFile[], m: ExtensionManifest): ExtensionProblem[] {
   const out: ExtensionProblem[] = [];
   const have = new Set(files.map((f) => f.path));
-  const dirs = new Set<string>();
-  for (const f of files) for (let at = f.path.indexOf('/'); at >= 0; at = f.path.indexOf('/', at + 1)) dirs.add(f.path.slice(0, at));
+  // a directory is looked for only when a reference is missing (no list of every directory on every path)
+  const isDir = (file: string) => files.some((f) => f.path.startsWith(`${file}/`));
   const need = (path: string, file: string | null | undefined) => {
     if (!file || have.has(file)) return;
-    out.push(dirs.has(file) ? { code: 'not_a_file', path, detail: `${file} is a directory, not a file` } : { code: 'file_missing', path, detail: `${file} is not in the package` });
+    out.push(isDir(file) ? { code: 'not_a_file', path, detail: `${file} is a directory, not a file` } : { code: 'file_missing', path, detail: `${file} is not in the package` });
   };
   const c = contributesOf(m);
   need('/icon', iconFile(m.icon));

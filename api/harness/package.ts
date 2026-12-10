@@ -40,6 +40,34 @@ const enc = new TextEncoder();
  * the code points they have (a Codeg extension: Codeg reads its files by the
  * names in its archive, as its manifest spells them, and hashes those).
  */
+/**
+ * The paths (by index) spelling a file or a directory on their way otherwise
+ * than an earlier path whose name folds the same: the later of each such
+ * pair. Sorted by folded path plus `/`, the paths sharing a folded directory
+ * sit together, so only neighbours are compared: what it costs is the paths'
+ * length, however deep they go.
+ */
+function respelledPaths(paths: string[], fold: (path: string) => string): Set<number> {
+  const keyed = paths.map((path, i) => ({ i, key: `${fold(path)}/` }));
+  keyed.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : a.i - b.i));
+  const out = new Set<number>();
+  for (let n = 1; n < keyed.length; n++) {
+    const a = keyed[n - 1];
+    const b = keyed[n];
+    const rawA = paths[a.i].split('/');
+    const rawB = paths[b.i].split('/');
+    const foldedA = a.key.split('/');
+    const foldedB = b.key.split('/');
+    for (let j = 0; j < Math.min(rawA.length, rawB.length) && foldedA[j] === foldedB[j]; j++) {
+      if (rawA[j] !== rawB[j]) {
+        out.add(Math.max(a.i, b.i));
+        break;
+      }
+    }
+  }
+  return out;
+}
+
 export function normalizePackage(input: RawFile[], { stripWrapper, nfc = true }: { stripWrapper: boolean; nfc?: boolean }): Normalized {
   const errors: FormatError[] = [];
   const dropped: Normalized['dropped'] = [];
@@ -75,39 +103,39 @@ export function normalizePackage(input: RawFile[], { stripWrapper, nfc = true }:
     }
   }
 
-  const out: PackageFile[] = [];
+  let out: PackageFile[] = [];
   const seen = new Map<string, string>();
   // Names kept as they are still collide when they are one name to a file
   // system that ignores letter case or Unicode normalization (APFS takes
   // `café` in NFC and in NFD as the same file): each file, and each directory
   // on the way to one, by its folded name, with the spelling first seen.
   const fold = (path: string) => (nfc ? path.toLowerCase() : path.toLowerCase().normalize('NFC'));
-  const spellings = new Map<string, string>();
-  const onTheWay = (path: string) => path.split('/').map((_, i, parts) => parts.slice(0, i + 1).join('/'));
   let total = 0;
   for (const f of files) {
     if (PERSONAL.test(f.path)) {
       dropped.push({ path: f.path, reason: 'personal' });
       continue;
     }
-    // depth and length first: the directories on the way are only listed for
-    // a path within both, so a package of deep, long paths stays cheap to refuse
-    const tooDeep = f.path.split('/').length - 1 > LIMITS.depth;
-    const tooLong = enc.encode(f.path).length > LIMITS.pathBytes;
-    if (tooDeep) errors.push({ code: 'too_deep', path: f.path });
-    if (tooLong) errors.push({ code: 'path_too_long', path: f.path });
     const folded = fold(f.path);
-    const names = nfc || tooDeep || tooLong ? [] : onTheWay(f.path);
-    if (seen.has(folded) || names.some((p) => (spellings.get(fold(p)) ?? p) !== p)) {
+    if (seen.has(folded)) {
       errors.push({ code: 'duplicate_path', path: f.path });
       continue;
     }
     seen.set(folded, f.path);
-    for (const p of names) if (!spellings.has(fold(p))) spellings.set(fold(p), p);
+    if (f.path.split('/').length - 1 > LIMITS.depth) errors.push({ code: 'too_deep', path: f.path });
+    if (enc.encode(f.path).length > LIMITS.pathBytes) errors.push({ code: 'path_too_long', path: f.path });
     if (f.data.length > LIMITS.fileBytes) errors.push({ code: 'file_too_large', path: f.path });
     if (TEXT.test(f.path) && asText(f.data) === null) errors.push({ code: 'not_utf8', path: f.path });
     total += f.data.length;
     out.push({ path: f.path, data: f.data, executable: !!f.executable });
+  }
+  if (!nfc) {
+    const respelled = respelledPaths(out.map((f) => f.path), fold);
+    if (respelled.size) {
+      for (const i of respelled) errors.push({ code: 'duplicate_path', path: out[i].path });
+      out = out.filter((_, i) => !respelled.has(i));
+      total = out.reduce((sum, f) => sum + f.data.length, 0);
+    }
   }
   if (out.length > LIMITS.files) errors.push({ code: 'too_many_files' });
   if (total > LIMITS.totalBytes) errors.push({ code: 'too_large' });

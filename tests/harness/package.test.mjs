@@ -62,11 +62,12 @@ test('size, depth and count limits', () => {
   const many = Array.from({ length: 501 }, (_, i) => f(`f${i}.md`));
   assert.ok(codes(normalizePackage(many, { stripWrapper: false })).includes('too_many_files'));
   assert.deepEqual(codes(normalizePackage([], { stripWrapper: false })), ['empty']);
-  // names kept as written (an extension): deep or long paths are refused
-  // without listing the directories on their way for the collision check
+  // names kept as written (an extension): the collision check holds for deep,
+  // long paths too (an extension is not held to the general limits)
   const segment = 'd'.repeat(200);
-  const long = Array.from({ length: 400 }, (_, i) => f(`${Array.from({ length: 60 }, () => segment).join('/')}/f${i}.md`));
-  const got = codes(normalizePackage(long, { stripWrapper: false, nfc: false }));
-  assert.ok(got.includes('too_deep') && got.includes('path_too_long'));
-  assert.ok(!got.includes('duplicate_path'));
+  const deepDir = Array.from({ length: 60 }, () => segment).join('/');
+  const long = Array.from({ length: 400 }, (_, i) => f(`${deepDir}/f${i}.md`));
+  assert.ok(!codes(normalizePackage(long, { stripWrapper: false, nfc: false })).includes('duplicate_path'));
+  const twins = [f(`${deepDir}/caf\u00e9/a.md`), f(`${deepDir}/cafe\u0301/b.md`)];
+  assert.ok(codes(normalizePackage(twins, { stripWrapper: false, nfc: false })).includes('duplicate_path'));
 });
