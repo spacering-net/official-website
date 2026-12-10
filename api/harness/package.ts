@@ -90,16 +90,20 @@ export function normalizePackage(input: RawFile[], { stripWrapper, nfc = true }:
       dropped.push({ path: f.path, reason: 'personal' });
       continue;
     }
+    // depth and length first: the directories on the way are only listed for
+    // a path within both, so a package of deep, long paths stays cheap to refuse
+    const tooDeep = f.path.split('/').length - 1 > LIMITS.depth;
+    const tooLong = enc.encode(f.path).length > LIMITS.pathBytes;
+    if (tooDeep) errors.push({ code: 'too_deep', path: f.path });
+    if (tooLong) errors.push({ code: 'path_too_long', path: f.path });
     const folded = fold(f.path);
-    const names = nfc ? [] : onTheWay(f.path);
+    const names = nfc || tooDeep || tooLong ? [] : onTheWay(f.path);
     if (seen.has(folded) || names.some((p) => (spellings.get(fold(p)) ?? p) !== p)) {
       errors.push({ code: 'duplicate_path', path: f.path });
       continue;
     }
     seen.set(folded, f.path);
     for (const p of names) if (!spellings.has(fold(p))) spellings.set(fold(p), p);
-    if (f.path.split('/').length - 1 > LIMITS.depth) errors.push({ code: 'too_deep', path: f.path });
-    if (enc.encode(f.path).length > LIMITS.pathBytes) errors.push({ code: 'path_too_long', path: f.path });
     if (f.data.length > LIMITS.fileBytes) errors.push({ code: 'file_too_large', path: f.path });
     if (TEXT.test(f.path) && asText(f.data) === null) errors.push({ code: 'not_utf8', path: f.path });
     total += f.data.length;

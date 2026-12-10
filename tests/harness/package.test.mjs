@@ -62,4 +62,11 @@ test('size, depth and count limits', () => {
   const many = Array.from({ length: 501 }, (_, i) => f(`f${i}.md`));
   assert.ok(codes(normalizePackage(many, { stripWrapper: false })).includes('too_many_files'));
   assert.deepEqual(codes(normalizePackage([], { stripWrapper: false })), ['empty']);
+  // names kept as written (an extension): deep or long paths are refused
+  // without listing the directories on their way for the collision check
+  const segment = 'd'.repeat(200);
+  const long = Array.from({ length: 400 }, (_, i) => f(`${Array.from({ length: 60 }, () => segment).join('/')}/f${i}.md`));
+  const got = codes(normalizePackage(long, { stripWrapper: false, nfc: false }));
+  assert.ok(got.includes('too_deep') && got.includes('path_too_long'));
+  assert.ok(!got.includes('duplicate_path'));
 });
