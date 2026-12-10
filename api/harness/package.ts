@@ -77,18 +77,27 @@ export function normalizePackage(input: RawFile[], { stripWrapper, nfc = true }:
 
   const out: PackageFile[] = [];
   const seen = new Map<string, string>();
+  // Names kept as they are still collide when they are one name to a file
+  // system that ignores letter case or Unicode normalization (APFS takes
+  // `café` in NFC and in NFD as the same file): each file, and each directory
+  // on the way to one, by its folded name, with the spelling first seen.
+  const fold = (path: string) => (nfc ? path.toLowerCase() : path.toLowerCase().normalize('NFC'));
+  const spellings = new Map<string, string>();
+  const onTheWay = (path: string) => path.split('/').map((_, i, parts) => parts.slice(0, i + 1).join('/'));
   let total = 0;
   for (const f of files) {
     if (PERSONAL.test(f.path)) {
       dropped.push({ path: f.path, reason: 'personal' });
       continue;
     }
-    const folded = f.path.toLowerCase();
-    if (seen.has(folded)) {
+    const folded = fold(f.path);
+    const names = nfc ? [] : onTheWay(f.path);
+    if (seen.has(folded) || names.some((p) => (spellings.get(fold(p)) ?? p) !== p)) {
       errors.push({ code: 'duplicate_path', path: f.path });
       continue;
     }
     seen.set(folded, f.path);
+    for (const p of names) if (!spellings.has(fold(p))) spellings.set(fold(p), p);
     if (f.path.split('/').length - 1 > LIMITS.depth) errors.push({ code: 'too_deep', path: f.path });
     if (enc.encode(f.path).length > LIMITS.pathBytes) errors.push({ code: 'path_too_long', path: f.path });
     if (f.data.length > LIMITS.fileBytes) errors.push({ code: 'file_too_large', path: f.path });

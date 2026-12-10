@@ -1532,14 +1532,68 @@ export function grantSetOf(manifest: ExtensionManifest): ExtensionGrants {
   return g as unknown as ExtensionGrants;
 }
 
+/** The exact value of a finite double, as `num / den` (BigInt). */
+function exactValue(x: number): { num: bigint; den: bigint } {
+  const view = new DataView(new ArrayBuffer(8));
+  view.setFloat64(0, x);
+  const bits = view.getBigUint64(0);
+  const biased = Number((bits >> 52n) & 0x7ffn);
+  const mantissa = biased ? (bits & 0xfffffffffffffn) | 0x10000000000000n : bits & 0xfffffffffffffn;
+  const exp = (biased || 1) - 1075;
+  return exp >= 0 ? { num: mantissa << BigInt(exp), den: 1n } : { num: mantissa, den: 1n << BigInt(-exp) };
+}
+
+/**
+ * A finite double as grants.rs es_number writes it: ECMAScript's layout
+ * (Number.prototype.toString) of the shortest digits that read back as the
+ * same double, as Rust's `{:e}` gives them. The digits are JavaScript's
+ * but where two shortest digit strings are equally near the double
+ * (1234567890123456.25: …6.2 and …6.3): JavaScript takes the even one, Rust
+ * the one further from zero. -0 is 0.
+ */
+export function esNumber(value: number): string {
+  if (value === 0) return '0';
+  const sign = value < 0 ? '-' : '';
+  const x = Math.abs(value);
+  const [mantissa, exponentText] = x.toExponential().split('e');
+  let digits = BigInt(mantissa.replace('.', ''));
+  // the value is digits × 10^scale
+  let scale = Number(exponentText) - (mantissa.replace('.', '').length - 1);
+  const { num, den } = exactValue(x);
+  // |digits × 10^scale − x|, as a fraction over den × 10^max(0, -scale)
+  const distance = (d: bigint) => {
+    const decimal = scale >= 0 ? d * 10n ** BigInt(scale) * den : d * den;
+    const exact = scale >= 0 ? num : num * 10n ** BigInt(-scale);
+    return decimal > exact ? decimal - exact : exact - decimal;
+  };
+  const up = digits + 1n;
+  if (distance(up) === distance(digits) && Number(`${up}e${scale}`) === x) digits = up;
+  let text = digits.toString();
+  // a carry may leave trailing zeros (…99 + 1): they are not digits
+  const trimmed = text.replace(/0+$/, '');
+  scale += text.length - trimmed.length;
+  text = trimmed;
+  const k = text.length;
+  const n = scale + k;
+  let body: string;
+  if (k <= n && n <= 21) body = text + '0'.repeat(n - k);
+  else if (0 < n && n <= 21) body = `${text.slice(0, n)}.${text.slice(n)}`;
+  else if (-6 < n && n <= 0) body = `0.${'0'.repeat(-n)}${text}`;
+  else {
+    const e = n - 1;
+    const exponent = e >= 0 ? `+${e}` : `${e}`;
+    body = k === 1 ? `${text}e${exponent}` : `${text[0]}.${text.slice(1)}e${exponent}`;
+  }
+  return sign + body;
+}
+
 /** JSON as grants.rs canonical_json writes it (RFC 8785): object keys in UTF-16 code unit order, no spaces. */
 export function canonicalJson(value: unknown): string {
   if (value === null || value === undefined) return 'null';
   if (typeof value === 'boolean') return value ? 'true' : 'false';
   if (typeof value === 'number') {
     if (!Number.isFinite(value)) throw new Error('not JSON: a number that is not finite');
-    // ECMAScript's Number.prototype.toString, which is what RFC 8785 asks for; -0 is 0
-    return String(value);
+    return esNumber(value);
   }
   // JSON.stringify escapes exactly `"`, `\`, \b \f \n \r \t and the other controls as \u00xx
   if (typeof value === 'string') return JSON.stringify(value);

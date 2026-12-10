@@ -188,36 +188,54 @@ export function readSerdeJson(text: string): SerdeJson {
     }
     return n;
   };
+  const simple: Record<string, string> = { '"': '"', '\\': '\\', '/': '/', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' };
   const parseString = (): string => {
     next();
-    let out = '';
+    // runs between escapes are copied whole, and pieces are joined every
+    // few thousand: building the value a character at a time costs a heap
+    // node per character (a 5 MiB value grew the heap by 165 MiB)
+    const chunks: string[] = [];
+    let parts: string[] = [];
     for (;;) {
+      if (parts.length >= 4096) {
+        chunks.push(parts.join(''));
+        parts = [];
+      }
+      const start = at;
+      let code = 0;
+      while (at < text.length && (code = text.charCodeAt(at)) !== 0x22 && code !== 0x5c && code >= 0x20) at += 1;
+      if (at > start) {
+        parts.push(text.slice(start, at));
+        column += at - start;
+      }
       const c = next();
       if (c === null) fail('EOF while parsing a string');
-      if (c === '"') return out;
+      if (c === '"') {
+        if (chunks.length === 0 && parts.length === 1) return parts[0];
+        chunks.push(parts.join(''));
+        return chunks.join('');
+      }
       if (c === '\\') {
         const e = next();
         if (e === null) fail('EOF while parsing a string');
-        const simple: Record<string, string> = { '"': '"', '\\': '\\', '/': '/', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' };
         if (e !== 'u') {
           if (!Object.hasOwn(simple, e!)) fail('invalid escape');
-          out += simple[e!];
+          parts.push(simple[e!]);
           continue;
         }
         const n = hex4();
         if (n >= 0xdc00 && n <= 0xdfff) fail('lone leading surrogate in hex escape');
         if (n < 0xd800 || n > 0xdbff) {
-          out += String.fromCharCode(n);
+          parts.push(String.fromCharCode(n));
           continue;
         }
         if (next() !== '\\' || next() !== 'u') fail('unexpected end of hex escape');
         const n2 = hex4();
         if (n2 < 0xdc00 || n2 > 0xdfff) fail('lone leading surrogate in hex escape');
-        out += String.fromCharCode(n, n2);
+        parts.push(String.fromCharCode(n, n2));
         continue;
       }
-      if (c! < ' ') fail('control character (\\u0000-\\u001F) found while parsing a string');
-      out += c;
+      fail('control character (\\u0000-\\u001F) found while parsing a string');
     }
   };
 

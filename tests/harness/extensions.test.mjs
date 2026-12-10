@@ -14,6 +14,7 @@ import {
   codegTreeHash,
   consentSha256,
   contributionCounts,
+  esNumber,
   extensionApprovals,
   extensionIdProblem,
   extensionInput,
@@ -902,6 +903,71 @@ test('file names keep the code points they have, so what the manifest names is f
   const served = unzipSync(e.HARNESS_FILES.objects.get(`archives/${v.archive_sha256}.zip`));
   assert.ok(nfd in served);
   assert.equal(await codegTreeHash(Object.entries(served).map(([path, data]) => ({ type: 'file', path, data, executable: false }))), v.content_sha256);
+});
+
+test('names that are one name to a file system ignoring case or normalization collide, though each keeps its spelling', async (t) => {
+  const nfc = 'caf\u00e9';
+  const nfd = 'cafe\u0301';
+  const codes = (paths) => normalizeExtensionPackage(paths.map((path) => ({ path, data: enc.encode('{}'), type: 'file' })), EXTENSION_LIMITS).problems.map((p) => [p.code, p.path]);
+  // APFS takes both as one file, so Codeg's unpack could not write the second (it creates each file new)
+  assert.deepEqual(codes([`timeline/${nfc}.json`, `timeline/${nfd}.json`]), [['duplicate_path', `timeline/${nfd}.json`]]);
+  assert.deepEqual(codes([`timeline/${nfd}.json`, `timeline/${nfc.toUpperCase()}.json`]), [['duplicate_path', `timeline/${nfc.toUpperCase()}.json`]]);
+  // and directories on the way, against each other and against a file
+  assert.deepEqual(codes([`${nfc}/a.json`, `${nfd}/b.json`]), [['duplicate_path', `${nfd}/b.json`]]);
+  assert.deepEqual(codes([`x/${nfd}/a.json`, `X/${nfc}/b.json`]), [['duplicate_path', `X/${nfc}/b.json`]]);
+  assert.deepEqual(codes([nfc, `${nfd}/a.json`]), [['duplicate_path', `${nfd}/a.json`]]);
+  assert.deepEqual(codes([`${nfd}/a.json`, nfc]), [['duplicate_path', nfc]]);
+  // one spelling throughout is fine, and is kept
+  const one = normalizeExtensionPackage([`${nfd}/a.json`, `${nfd}/b.json`, `${nfd}/c/d.json`].map((path) => ({ path, data: enc.encode('{}'), type: 'file' })), EXTENSION_LIMITS);
+  assert.deepEqual(one.problems, []);
+  assert.deepEqual(one.files.map((f) => f.path), [`${nfd}/a.json`, `${nfd}/b.json`, `${nfd}/c/d.json`]);
+  // through the import, too
+  const e = apiEnv();
+  const gh = fakeGithub(t);
+  gh.commit(linear('', { [`ui/${nfc}.html`]: 'x', [`ui/${nfd}.html`]: 'x' }));
+  const result = await run(e);
+  assert.deepEqual(rejected(result), [`duplicate_path: ui/${nfd}.html`]);
+});
+
+test("numbers in the canonical grants are written as Codeg writes them (grants.rs es_number), not as String() does", () => {
+  // each from a scratch program running es_number copied out of grants.rs; where the shortest
+  // digits tie, Rust takes the one further from zero and JavaScript the even one
+  const vectors = [
+    [1234567890123456.25, '1234567890123456.3', '1234567890123456.2'],
+    [-1234567890123456.25, '-1234567890123456.3', '-1234567890123456.2'],
+    [874634526038397.25, '874634526038397.3', '874634526038397.2'],
+    [84183001345499.125, '84183001345499.13', '84183001345499.12'],
+    [1702930544596.53125, '1702930544596.5313', '1702930544596.5312'],
+    [1.0000000000000001e-23, '1.0000000000000001e-23'],
+    [0, '0'],
+    [-0, '0'],
+    [0.1, '0.1'],
+    [1e21, '1e+21'],
+    [123456789012345680000, '123456789012345680000'],
+    [1e-7, '1e-7'],
+    [0.000001, '0.000001'],
+    [5e-324, '5e-324'],
+    [1.7976931348623157e308, '1.7976931348623157e+308'],
+    [2 ** 53 + 2, '9007199254740994'],
+  ];
+  for (const [value, codeg, js = codeg] of vectors) {
+    assert.equal(esNumber(value), codeg, String(value));
+    assert.equal(canonicalJson({ minimum: value }), `{"minimum":${codeg}}`, String(value));
+    assert.equal(String(Object.is(value, -0) ? 0 : value), js, String(value));
+  }
+});
+
+test("a long string value is read without a heap node per character", () => {
+  // each run between escapes is copied whole; one character at a time, a 5 MiB value grew the heap by 165 MiB
+  for (const unit of ['a', '中', '\\n', '\\u4e2d']) {
+    const n = Math.floor((5 * 2 ** 20) / enc.encode(unit).length);
+    const text = `{"big":"${unit.repeat(n)}"}`;
+    const before = process.memoryUsage().heapUsed;
+    const { value } = readSerdeJson(text);
+    const grown = process.memoryUsage().heapUsed - before;
+    assert.equal(value.big, JSON.parse(text).big, unit);
+    assert.ok(grown < 48 * 2 ** 20, `${unit}: ${grown} bytes`);
+  }
 });
 
 // ---------------------------------------------------------------------------
