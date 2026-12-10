@@ -75,7 +75,10 @@ export interface ExtensionProblem {
    * platform_unknown (each: a name only a newer Codeg knows), and the rules
    * Codeg checks a manifest against beyond its schema (requires_runtime,
    * missing_capability, duplicate_id, no_placements, duplicate_placement,
-   * nav_without_page, multiple_nav_panels, frame_entry_invalid,
+   * nav_without_page, multiple_nav_panels, too_many_panel_actions,
+   * duplicate_panel_action, panel_actions_without_page,
+   * panel_action_without_command, unknown_reference (an action's command
+   * that is not one of contributes.commands), frame_entry_invalid,
    * declarative_entry_not_json, hook_timeout_out_of_range,
    * too_many_status_bar_items, settings_version_not_positive,
    * invalid_setting_field, tool_schema_not_object, invalid_mcp_server,
@@ -173,6 +176,14 @@ interface PanelPart {
   ui: 'declarative' | 'frame';
   entry?: string | null;
   icon?: string | null;
+  /** Page header actions (API 1.3). */
+  actions?: PanelActionPart[];
+}
+interface PanelActionPart {
+  id: string;
+  title?: Text;
+  icon: string;
+  command?: string | null;
 }
 interface HookPart {
   event: string;
@@ -282,6 +293,7 @@ const eventCapability = (event: string) => `events:${event.split('.')[0]}`;
 
 const MAX_HOOK_TIMEOUT_MS = 10_000;
 const MAX_STATUS_BAR_ITEMS = 3;
+const MAX_PANEL_ACTIONS = 3;
 const MAX_EXTENSION_AGENT_ID_LEN = 64;
 const U32_MAX = 4_294_967_295;
 
@@ -595,6 +607,7 @@ function localizedTexts(m: ExtensionManifest): [string, Text][] {
   const titled = (list: { title?: Text }[] | undefined, at: string) => (list ?? []).forEach((x, i) => out.push([`/contributes/${at}/${i}/title`, x.title]));
   titled(c.commands, 'commands');
   titled(c.panels, 'panels');
+  (c.panels ?? []).forEach((p, i) => titled(p.actions, `panels/${i}/actions`));
   titled(c.themes, 'themes');
   titled(c.terminalThemes, 'terminalThemes');
   titled(c.quickMessages, 'quickMessages');
@@ -660,6 +673,7 @@ function manifestRules(m: ExtensionManifest): ExtensionProblem[] {
   (c.panels ?? []).forEach((p, i) => {
     path(`/contributes/panels/${i}/entry`, p.entry);
     icon(`/contributes/panels/${i}/icon`, p.icon);
+    (p.actions ?? []).forEach((a, j) => icon(`/contributes/panels/${i}/actions/${j}/icon`, a.icon));
   });
   (c.mcp ?? []).forEach((s, i) => {
     if (s.command !== 'node') path(`/contributes/mcp/${i}/command`, s.command);
@@ -741,6 +755,22 @@ function manifestRules(m: ExtensionManifest): ExtensionProblem[] {
     if (p.ui === 'frame') {
       if (!(p.entry && p.entry.startsWith('ui/') && extensionOf(p.entry) === 'html')) bad('frame_entry_invalid', `${base}/entry`, 'a frame panel needs an `.html` entry under `ui/`');
     } else if (p.entry && extensionOf(p.entry) !== 'json') bad('declarative_entry_not_json', `${base}/entry`, "a declarative panel's entry must be a `.json` spec");
+    // check_panel_actions (API 1.3)
+    const actions = p.actions ?? [];
+    if (actions.length) {
+      if (actions.length > MAX_PANEL_ACTIONS) bad('too_many_panel_actions', `${base}/actions`, `${actions.length} page actions; at most ${MAX_PANEL_ACTIONS}`);
+      if (!p.placements.includes('page')) bad('panel_actions_without_page', `${base}/actions`, '`actions` needs the `page` placement');
+      const commands = new Set((c.commands ?? []).map((x) => x.id));
+      const seen = new Set<string>();
+      actions.forEach((a, j) => {
+        const at = `${base}/actions/${j}`;
+        if (seen.has(a.id)) bad('duplicate_panel_action', `${at}/id`, `action id ${JSON.stringify(a.id)} is used twice in the panel`);
+        seen.add(a.id);
+        if (a.command != null) {
+          if (!commands.has(a.command)) bad('unknown_reference', `${at}/command`, `unknown command ${JSON.stringify(a.command)}`);
+        } else if (p.ui !== 'frame') bad('panel_action_without_command', at, 'an action without `command` needs a frame panel (`ui: "frame"`)');
+      });
+    }
   });
   const withNav = panels.filter((p) => !!p.nav).map((p) => p.id);
   if (withNav.length > 1) bad('multiple_nav_panels', '/contributes/panels', `only one panel may declare \`nav\`; these do: ${withNav.join(', ')}`);
@@ -949,6 +979,7 @@ function referenceProblems(files: PackageFile[], m: ExtensionManifest): Extensio
   (c.panels ?? []).forEach((p, i) => {
     need(`/contributes/panels/${i}/entry`, p.entry);
     need(`/contributes/panels/${i}/icon`, iconFile(p.icon));
+    (p.actions ?? []).forEach((a, j) => need(`/contributes/panels/${i}/actions/${j}/icon`, iconFile(a.icon)));
   });
   (c.mcp ?? []).forEach((s, i) => need(`/contributes/mcp/${i}/command`, s.command === 'node' ? null : s.command));
   (c.agents ?? []).forEach((a, i) => {
