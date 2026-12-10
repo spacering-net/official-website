@@ -23,35 +23,28 @@ export const LIMITS = {
 } as const;
 
 /**
- * What a Codeg extension's package may be (Codeg's plan, section 3.2): more
- * than other packages, so its own numbers, which the import checks instead
- * of LIMITS' totalBytes, files and fileBytes. GET /config hands them to
- * clients as `extensions.limits` (the names are Codeg's ExtensionLimits'),
- * and Codeg checks a package against them again, capped by its own ceilings.
+ * What a Codeg extension's package may be: Codeg's built-in limits for the
+ * official center (manifest/validate.rs ExtensionLimits::OFFICIAL_DEFAULT,
+ * srn-fixtures.json defaultLimits), which the import checks instead of
+ * LIMITS' totalBytes, files and fileBytes. The import holds a package whole,
+ * with its zip being made, in a Worker of 128 MB, so a package and one
+ * platform's runtime are kept to 24 MiB each (Codeg's plan deltas, D90).
+ * GET /config hands the same numbers to clients as `extensions.limits` (the
+ * names are Codeg's ExtensionLimits'), and Codeg checks a package against
+ * them again, capped by its own ceilings.
  */
 export const EXTENSION_LIMITS = {
   /** the whole package, unpacked */
-  packageBytes: 64 * 1024 * 1024,
+  packageBytes: 24 * 1024 * 1024,
   /** one platform's runtime binary (runtime.binary.<platform>) */
-  runtimeBytes: 32 * 1024 * 1024,
+  runtimeBytes: 24 * 1024 * 1024,
   files: 2000,
   /** one declarative panel's spec file */
   panelSpecBytes: 256 * 1024,
 } as const;
 
-/**
- * What Harness takes of extensions now, and so what GET /config gives
- * (`extensions.limits`): the import holds a package whole, with its zip
- * being made, in a Worker of 128 MB, so a package and its runtime are kept
- * to 24 MiB until archives are written as a stream. The rest are
- * EXTENSION_LIMITS'. Codeg checks packages against these again.
- */
-export const EXTENSION_IMPORT_BYTES = 24 * 1024 * 1024;
-export const SERVED_EXTENSION_LIMITS = {
-  ...EXTENSION_LIMITS,
-  packageBytes: Math.min(EXTENSION_LIMITS.packageBytes, EXTENSION_IMPORT_BYTES),
-  runtimeBytes: Math.min(EXTENSION_LIMITS.runtimeBytes, EXTENSION_IMPORT_BYTES),
-};
+/** What Harness takes of extensions, and so what GET /config gives (`extensions.limits`): EXTENSION_LIMITS. */
+export const SERVED_EXTENSION_LIMITS = { ...EXTENSION_LIMITS };
 
 /** Licenses that let us keep and hand out copies of the files (SPDX ids). */
 export const REDISTRIBUTABLE = new Set([

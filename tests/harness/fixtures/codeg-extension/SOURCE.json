@@ -3,16 +3,16 @@
   "ref": "de2819095",
   "commit": "de2819095488b2fe079498451b279e09fb5b202b",
   "dirty": false,
-  "copiedAt": "2026-12-10T04:09:12.204Z",
+  "copiedAt": "2026-12-10T04:43:42.695Z",
   "files": {
-    "srn-fixtures.json": "fdc52677bde7b0c36831bc291a8769b39d1fb5920ab3b552612e13f12e90f708",
-    "tree-hash-vectors.json": "59129292fdd28eaa3edb77e88afd2c5b19476be65a529634f26cba79a930d21f",
+    "srn-fixtures.json": "8f8809043913e0054e22ed154c3432001fdb16689c1cd46c119715d0762fb08c",
+    "tree-hash-vectors.json": "d3fae52563be9ed73452f7d44b514d9e18a572ea81b6a6fb1e992f63d515c9cc",
     "grants-vectors.json": "6f63732a0d1f953033b33ff9215a47afa283b6566e9f4b71a6302a0cc1a04a7c",
     "manifest.schema.json": "affd1d55dfd1df2047b26d93473d903d61fece1940007259b3db0fec8e746dcc",
     "samples/manifest-minimal.json": "bb406e65920988b35f04b8392106161c056a4fd631f0f5e9303fa0d52c1bc737",
     "samples/manifest-full.json": "b25978e40f10145fd305c6b4d458f9032aa2a15e1b1a0b8bacc6ee6a90c752a9",
     "samples/manifest-native.json": "40558b68c5223d7ab5f5bddc5bfb2021860d3712241face138bef83fdae5d1ae",
-    "samples/manifest-theme.json": "29adeb6e77a98d01b53bb83ab2ea2d23f4f314aa431df34d6db5d8ca568d1d25"
-  },
-  "partial": "Only the manifest schema and samples are from de2819095; srn-fixtures.json and tree-hash-vectors.json are still b080d439d's (Codeg's newer package limits and tree hash cases are not taken yet)."
+    "samples/manifest-theme.json": "29adeb6e77a98d01b53bb83ab2ea2d23f4f314aa431df34d6db5d8ca568d1d25",
+    "samples/manifest-phase2.json": "402a4dc8689ac159a612d0b4ea67243837c4d0c2c7ca9aaef0fc1319450f7cd1"
+  }
 }

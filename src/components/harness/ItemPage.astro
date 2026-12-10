@@ -152,7 +152,7 @@ const claudeCommand = pluginPage?.claude && item.repositoryUrl?.startsWith('http
 const he = h.extension;
 const ext = item.kind === 'extension' ? (extensionPage ?? null) : null;
 const contributed = ext
-  ? (Object.keys(he.parts) as (keyof typeof he.parts)[]).filter((k) => ext.info.contributes[k] > 0).map((k) => he.parts[k](ext.info.contributes[k]))
+  ? (Object.keys(he.parts) as (keyof typeof he.parts)[]).filter((k) => (ext.info.contributes[k] ?? 0) > 0).map((k) => he.parts[k](ext.info.contributes[k] ?? 0))
   : [];
 const approval = ext ? (!ext.runsCode ? he.notNeeded : ext.approved ? he.approved : he.pending) : '';
 

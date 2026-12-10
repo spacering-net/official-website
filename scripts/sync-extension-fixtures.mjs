@@ -26,6 +26,7 @@ const FILES = [
   'samples/manifest-full.json',
   'samples/manifest-native.json',
   'samples/manifest-theme.json',
+  'samples/manifest-phase2.json',
 ];
 const IN_REPO = 'src-tauri/crates/codeg-extension/schema';
 const OUT = new URL('../tests/harness/fixtures/codeg-extension/', import.meta.url);

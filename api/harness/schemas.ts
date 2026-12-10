@@ -362,8 +362,21 @@ export const ExtensionContributions = z
     terminalThemes: z.number().int(),
     quickMessages: z.number().int(),
     automationTemplates: z.number().int(),
+    // Codeg's phase-two mount points: present only when there is one
+    timelineItems: z.number().int().optional(),
+    toolRenderers: z.number().int().optional(),
+    slashCommands: z.number().int().optional(),
+    attachmentSources: z.number().int().optional(),
+    composerActions: z.number().int().optional(),
+    sessionActions: z.number().int().optional(),
+    workspaceActions: z.number().int().optional(),
+    workspaceBadges: z.number().int().optional(),
+    fileViewers: z.number().int().optional(),
+    sidebarViews: z.number().int().optional(),
+    newWorkspaceItems: z.number().int().optional(),
+    usageSources: z.number().int().optional(),
   })
-  .openapi('ExtensionContributions', { description: 'How many of each contribution its manifest declares (settings: fields).' });
+  .openapi('ExtensionContributions', { description: 'How many of each contribution its manifest declares (settings: fields; a phase-two kind is left out while it is 0).' });
 
 export const ExtensionInfo = z
   .object({

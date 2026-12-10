@@ -11,6 +11,7 @@ import {
   canonicalJson,
   codegTreeHash,
   consentSha256,
+  contributionCounts,
   extensionApprovals,
   extensionIdProblem,
   extensionInput,
@@ -50,7 +51,7 @@ const enc = new TextEncoder();
 const FIXTURES = new URL('./fixtures/codeg-extension/', import.meta.url);
 const fixture = (name) => JSON.parse(readFileSync(new URL(name, FIXTURES), 'utf8'));
 const SRN = fixture('srn-fixtures.json');
-const SAMPLES = ['manifest-minimal.json', 'manifest-full.json', 'manifest-native.json', 'manifest-theme.json'].map((n) => [n, fixture(`samples/${n}`)]);
+const SAMPLES = ['manifest-minimal.json', 'manifest-full.json', 'manifest-native.json', 'manifest-theme.json', 'manifest-phase2.json'].map((n) => [n, fixture(`samples/${n}`)]);
 const pkg = (name) => SRN.packages.find((p) => p.name === name);
 const filesOf = (p) => p.files.map((f) => ({ path: f.path, data: enc.encode(f.content), executable: false }));
 
@@ -508,7 +509,6 @@ test('every manifest Codeg takes is taken, every one it refuses is refused', () 
     ['invalid_setting_field', variant('manifest-full.json', (m) => (m.contributes.settings.fields[2].key = '__proto__'))],
     ['invalid_setting_field', variant('manifest-full.json', (m) => (m.contributes.settings.fields[2].key = '__TAURI_TO_IPC_KEY__'))],
     ['tool_schema_not_object', variant('manifest-full.json', (m) => (m.contributes.tools[0].input = { type: 'string' }))],
-    ['invalid_mcp_server', variant('manifest-full.json', (m) => (m.contributes.mcp[0].env = { CODEG_TOKEN: 'x' }))],
     ['invalid_mcp_server', variant('manifest-full.json', (m) => (m.contributes.mcp[0].env = { LINEAR_TOKEN: '${setting:nope}' }))],
     ['invalid_mcp_server', variant('manifest-full.json', (m) => (m.contributes.mcp[0].agents = []))],
     ['invalid_agent', variant('manifest-full.json', (m) => (m.contributes.agents[0].distribution.npx.package = '@acme/linear-helper-acp'))],
@@ -518,6 +518,57 @@ test('every manifest Codeg takes is taken, every one it refuses is refused', () 
     ['empty_theme', variant('manifest-theme.json', (m) => (m.contributes.themes[0] = { id: 'dusk', title: { en: 'Dusk' } }))],
     ['invalid_cron', variant('manifest-full.json', (m) => delete m.contributes.automationTemplates[0].cron)],
     ['invalid_recommendation', variant('manifest-full.json', (m) => (m.recommends = [{ ref: 'not a ref' }]))],
+    // the phase-two mount points (validate.rs check_mounts and the rest of their rules)
+    ['manifest_invalid', variant('manifest-phase2.json', (m) => (m.contributes.slashCommands[0].title = { en: 'A', EN: 'B' }))],
+    ['manifest_invalid', variant('manifest-phase2.json', (m) => (m.contributes.slashCommands[0].description = { 'zh-CN': 'A', zh_cn: 'B' }))],
+    ['manifest_invalid', variant('manifest-phase2.json', (m) => (m.contributes.attachmentSources[0].placeholder = { en: 'A', EN: 'B' }))],
+    ['manifest_invalid', variant('manifest-phase2.json', (m) => (m.contributes.composerActions[0].menu[0].title = { en: 'A', EN: 'B' }))],
+    ['manifest_invalid', variant('manifest-phase2.json', (m) => (m.contributes.newWorkspaceItems[0].description = { en: 'A', EN: 'B' }))],
+    ['manifest_invalid', variant('manifest-phase2.json', (m) => (m.contributes.usageSources[0].title = { en: 'A', EN: 'B' }))],
+    ['manifest_invalid', variant('manifest-phase2.json', (m) => (m.contributes.attachmentSources[0].icon = 'media/issues.bmp'))],
+    ['manifest_invalid', variant('manifest-phase2.json', (m) => (m.contributes.sidebarViews[0].icon = 'Ticket'))],
+    ['manifest_invalid', variant('manifest-phase2.json', (m) => (m.contributes.usageSources[0].icon = 'media/../acme.svg'))],
+    ['manifest_invalid', variant('manifest-phase2.json', (m) => (m.contributes.timelineItems[0].spec = 'timeline/../report.json'))],
+    ['manifest_invalid', variant('manifest-phase2.json', (m) => (m.contributes.sessionActions[0].action.url = 'https://acme.dev'))],
+    ['manifest_invalid', variant('manifest-phase2.json', (m) => (m.contributes.toolRenderers[0].phases = ['later']))],
+    ['requires_runtime', variant('manifest-phase2.json', (m) => delete m.runtime)],
+    ['missing_capability', variant('manifest-phase2.json', (m) => (m.capabilities = ['events:workspace', 'hooks:workspace']))],
+    ['duplicate_id', variant('manifest-phase2.json', (m) => (m.contributes.timelineItems[1].id = 'test-report'))],
+    ['duplicate_id', variant('manifest-phase2.json', (m) => (m.contributes.slashCommands[1].name = 'issue'))],
+    ['duplicate_id', variant('manifest-phase2.json', (m) => (m.contributes.composerActions[0].menu[1].id = 'bug'))],
+    ['duplicate_id', variant('manifest-phase2.json', (m) => m.contributes.sessionActions.push({ ...m.contributes.sessionActions[0] }))],
+    ['no_placements', variant('manifest-phase2.json', (m) => delete m.contributes.fileViewers)],
+    ['hook_cannot_deny', variant('manifest-phase2.json', (m) => (m.contributes.hooks[2].onError = 'deny'))],
+    ['too_many_contributions', variant('manifest-phase2.json', (m) => m.contributes.workspaceBadges.push({ id: 'second', title: { en: 'Second' } }))],
+    ['too_many_contributions', variant('manifest-phase2.json', (m) => (m.contributes.sidebarViews = ['a', 'b', 'c'].map((id) => ({ id, title: { en: id }, panel: 'issues' }))))],
+    ['invalid_mount', variant('manifest-phase2.json', (m) => (m.contributes.sessionActions[0].action = {}))],
+    ['invalid_mount', variant('manifest-phase2.json', (m) => (m.contributes.sessionActions[0].action.panel = 'issues'))],
+    ['invalid_mount', variant('manifest-phase2.json', (m) => (m.contributes.workspaceActions[0].action = { insertText: 'x' }))],
+    ['invalid_mount', variant('manifest-phase2.json', (m) => (m.contributes.composerActions[0].action = { insertText: 'x' }))],
+    ['invalid_mount', variant('manifest-phase2.json', (m) => (m.contributes.composerActions[0].menu = []))],
+    ['invalid_mount', variant('manifest-phase2.json', (m) => (m.contributes.composerActions[0].menu = Array.from({ length: 17 }, (_, i) => ({ id: `t${i}`, title: { en: 'T' }, action: { insertText: 'T' } }))))],
+    ['invalid_mount', variant('manifest-phase2.json', (m) => (m.contributes.timelineItems[0].panel = 'report'))],
+    ['invalid_mount', variant('manifest-phase2.json', (m) => delete m.contributes.timelineItems[0].spec)],
+    ['invalid_mount', variant('manifest-phase2.json', (m) => (m.contributes.timelineItems[0].spec = 'timeline/test-report.yaml'))],
+    ['invalid_mount', variant('manifest-phase2.json', (m) => (m.contributes.toolRenderers[0] = { id: 'jira' }))],
+    ['invalid_mount', variant('manifest-phase2.json', (m) => (m.contributes.toolRenderers[0].tools = Array.from({ length: 16 }, (_, i) => `t${i}`)))],
+    ['invalid_mount', variant('manifest-phase2.json', (m) => (m.contributes.slashCommands[0].name = 'Issue'))],
+    ['invalid_mount', variant('manifest-phase2.json', (m) => (m.contributes.slashCommands[0].name = '-issue'))],
+    ['invalid_mount', variant('manifest-phase2.json', (m) => (m.contributes.slashCommands[0].name = 'i'.repeat(33)))],
+    ['invalid_mount', variant('manifest-phase2.json', (m) => (m.contributes.fileViewers[0].patterns = []))],
+    ['invalid_mount', variant('manifest-phase2.json', (m) => (m.contributes.fileViewers[0].patterns = ['']))],
+    ['invalid_mount', variant('manifest-phase2.json', (m) => (m.contributes.fileViewers[0].patterns = ['é'.repeat(129)]))],
+    ['invalid_mount', variant('manifest-phase2.json', (m) => (m.contributes.fileViewers[0].patterns = Array.from({ length: 17 }, (_, i) => `*.x${i}`)))],
+    ['unknown_reference', variant('manifest-phase2.json', (m) => (m.contributes.sessionActions[0].action.command = 'nope'))],
+    ['unknown_reference', variant('manifest-phase2.json', (m) => (m.contributes.composerActions[0].menu[1].action.panel = 'nope'))],
+    ['unknown_reference', variant('manifest-phase2.json', (m) => (m.contributes.workspaceActions[0].action.panel = 'nope'))],
+    ['unknown_reference', variant('manifest-phase2.json', (m) => (m.contributes.timelineItems[1].panel = 'nope'))],
+    ['unknown_reference', variant('manifest-phase2.json', (m) => (m.contributes.fileViewers[0].panel = 'nope'))],
+    ['unknown_reference', variant('manifest-phase2.json', (m) => (m.contributes.sidebarViews[0].panel = 'nope'))],
+    ['panel_not_frame', variant('manifest-phase2.json', (m) => (m.contributes.timelineItems[1].panel = 'issues'))],
+    ['panel_not_frame', variant('manifest-phase2.json', (m) => (m.contributes.fileViewers[0].panel = 'issues'))],
+    ['panel_not_placeable', variant('manifest-phase2.json', (m) => (m.contributes.workspaceActions[0].action.panel = 'report'))],
+    ['panel_not_placeable', variant('manifest-phase2.json', (m) => (m.contributes.composerActions[0].menu[1].action.panel = 'csv'))],
   ];
   for (const [code, m] of refused) {
     const got = validateManifest(m);
@@ -532,6 +583,104 @@ test('every manifest Codeg takes is taken, every one it refuses is refused', () 
   });
   assert.deepEqual(validateManifest(url).problems, []);
   assert.deepEqual(grantSetOf(validateManifest(url).manifest), grantSetOf(fixture('samples/manifest-native.json')));
+  // a `CODEG_` environment variable is a name like any other (Codeg lets extensions set them)
+  assert.deepEqual(codesOf(variant('manifest-full.json', (m) => (m.contributes.mcp[0].env = { CODEG_TOKEN: 'x' }))), []);
+});
+
+test('the phase-two mount points are taken as Codeg takes them', () => {
+  const ok = (name, change) => assert.deepEqual(validateManifest(variant('manifest-phase2.json', change)).problems, [], name);
+  // a panel only a sidebar view, a file viewer or a timeline item shows needs no placement, and a sidebar view's need not be a frame
+  ok('sidebar view of a declarative panel without placements', (m) => {
+    m.contributes.panels[2].placements = [];
+    m.contributes.workspaceActions[0].action = { command: 'open-report' };
+    m.contributes.composerActions[0].menu.pop();
+  });
+  // null is no target
+  ok('a null target', (m) => (m.contributes.sessionActions[0].action = { command: 'open-report', panel: null, insertText: null }));
+  ok('a composer action without a menu', (m) => (m.contributes.composerActions[0] = { id: 'bug', title: { en: 'Bug' }, menu: [], action: { insertText: 'Bug: ' } }));
+  ok('a null spec', (m) => (m.contributes.timelineItems[1].spec = null));
+  ok('the limits', (m) => {
+    m.contributes.toolRenderers[0].tools = Array.from({ length: 15 }, (_, i) => `t${i}`);
+    m.contributes.slashCommands[0].name = `9${'a'.repeat(30)}-`;
+    m.contributes.fileViewers[0].patterns = Array.from({ length: 16 }, () => 'é'.repeat(128));
+    m.contributes.timelineItems[0].spec = 'timeline/report.JSON';
+  });
+  // only conversation.create.before cannot deny
+  ok('a workspace hook that denies', (m) => (m.contributes.hooks[0].onError = 'deny'));
+  // the declarative mount points need no runtime; the ones the process answers do
+  const declarative = variant('manifest-phase2.json', (m) => {
+    delete m.runtime;
+    m.capabilities = [];
+    const c = m.contributes;
+    m.contributes = { panels: [c.panels[2]], composerActions: c.composerActions, workspaceActions: c.workspaceActions, sidebarViews: c.sidebarViews };
+  });
+  assert.deepEqual(validateManifest(declarative).problems, []);
+  assert.deepEqual(grantSetOf(validateManifest(declarative).manifest), { format: 1 });
+  const needs = ['timelineItems', 'toolRenderers', 'slashCommands', 'attachmentSources', 'workspaceBadges', 'newWorkspaceItems', 'usageSources'];
+  const all = variant('manifest-phase2.json', (m) => {
+    delete m.runtime;
+    m.contributes = Object.fromEntries(Object.entries(m.contributes).filter(([k]) => needs.includes(k) || k === 'panels'));
+  });
+  assert.deepEqual(
+    validateManifest(all).problems.filter((p) => p.code === 'requires_runtime').map((p) => p.path),
+    needs.map((k) => `/contributes/${k}`),
+  );
+  // where each rule points
+  const at = (change) => validateManifest(variant('manifest-phase2.json', change)).problems.map((p) => [p.code, p.path]);
+  assert.deepEqual(at((m) => (m.contributes.sessionActions[0].action = { insertText: 'x', command: 'open-report' })), [
+    ['invalid_mount', '/contributes/sessionActions/0/action'],
+    ['invalid_mount', '/contributes/sessionActions/0/action/insertText'],
+  ]);
+  assert.deepEqual(at((m) => (m.contributes.composerActions[0].menu[0].id = 'report')), [['duplicate_id', '/contributes/composerActions/0/menu/1/id']]);
+  assert.deepEqual(at((m) => (m.contributes.slashCommands[1].name = 'issue')), [['duplicate_id', '/contributes/slashCommands/1/name']]);
+  // a panel only an action opens is no mounted panel: it needs a placement of its own
+  assert.deepEqual(at((m) => (m.contributes.panels[2].placements = [])), [
+    ['panel_not_placeable', '/contributes/composerActions/0/menu/1/action/panel'],
+    ['panel_not_placeable', '/contributes/workspaceActions/0/action/panel'],
+  ]);
+  assert.deepEqual(
+    at((m) => {
+      m.contributes.panels[2].placements = [];
+      m.contributes.sidebarViews = [];
+    }).map(([code]) => code),
+    ['no_placements', 'panel_not_placeable', 'panel_not_placeable'],
+  );
+  const counts = (m) => validateManifest(m).problems.filter((p) => p.code === 'invalid_mount').map((p) => p.detail.split(': ')[1]);
+  assert.deepEqual(counts(variant('manifest-phase2.json', (m) => (m.contributes.composerActions[0].action = { panel: 'issues' }))), ['actionOrMenu']);
+  assert.deepEqual(counts(variant('manifest-phase2.json', (m) => (m.contributes.timelineItems[0].panel = 'report'))), ['rendererTargets']);
+  assert.deepEqual(counts(variant('manifest-phase2.json', (m) => (m.contributes.toolRenderers[0] = { id: 'jira', tools: [], kinds: [] }))), ['noToolMatch']);
+});
+
+test("the phase-two mount points' files are checked, and counted in the install info as Codeg counts them", async () => {
+  const m = fixture('samples/manifest-phase2.json');
+  m.contributes.attachmentSources[0].icon = 'media/issues.svg';
+  const files = [
+    { path: 'codeg-extension.json', data: enc.encode(JSON.stringify(m)), executable: false },
+    { path: 'dist/index.js', data: enc.encode('x'), executable: false },
+    { path: 'ui/report.html', data: enc.encode('x'), executable: false },
+    { path: 'ui/csv.html', data: enc.encode('x'), executable: false },
+    { path: 'panels/issues.json', data: enc.encode('{}'), executable: false },
+    { path: 'timeline/test-report.json/x', data: enc.encode('{}'), executable: false },
+  ];
+  const read = await readExtension('', files, ACME, null, EXTENSION_LIMITS);
+  assert.deepEqual(read.problems.map((p) => [p.code, p.path]), [
+    ['not_a_file', '/contributes/timelineItems/0/spec'],
+    ['file_missing', '/contributes/attachmentSources/0/icon'],
+  ]);
+  files[5].path = 'timeline/test-report.json';
+  files.push({ path: 'media/issues.svg', data: enc.encode('<svg/>'), executable: false });
+  const good = await readExtension('', files, ACME, null, EXTENSION_LIMITS);
+  assert.deepEqual(good.problems, []);
+  assert.deepEqual(good.descriptor.contributes, {
+    ...{ settings: 0, tools: 0, commands: 1, panels: 3, statusBar: 0, hooks: 3, events: 6, mcp: 0, agents: 0, themes: 0, terminalThemes: 0, quickMessages: 0, automationTemplates: 0 },
+    ...{ timelineItems: 2, toolRenderers: 1, slashCommands: 2, attachmentSources: 1, composerActions: 1, sessionActions: 1, workspaceActions: 1, workspaceBadges: 1, fileViewers: 1, sidebarViews: 1, newWorkspaceItems: 1, usageSources: 1 },
+  });
+  // a phase-one manifest's counts have only the phase-one kinds (Codeg leaves a phase-two count of 0 out)
+  for (const p of SRN.packages) assert.deepEqual(contributionCounts(JSON.parse(p.files.find((f) => f.path === 'codeg-extension.json').content)), p.installInfoExtension.contributes, p.name);
+  // the mount points add no grant: the same grant set as without them
+  const without = structuredClone(m);
+  for (const k of ['timelineItems', 'toolRenderers', 'slashCommands', 'attachmentSources', 'composerActions', 'sessionActions', 'workspaceActions', 'workspaceBadges', 'fileViewers', 'sidebarViews', 'newWorkspaceItems', 'usageSources']) delete without.contributes[k];
+  assert.deepEqual(grantSetOf(m), grantSetOf(without));
 });
 
 test('the workspace hooks and events need the workspace capabilities, as in Codeg', () => {
@@ -556,13 +705,6 @@ test('the workspace hooks and events need the workspace capabilities, as in Code
   }
   assert.deepEqual(codesOf(withEvent('conversation.created', ['events:conversation'])), ['missing_capability']);
   assert.deepEqual(codesOf(withEvent('conversation.changed', ['events:conversation'])), []);
-});
-
-test("a contribution Codeg knows but Harness does not take yet is refused", () => {
-  const m = variant('manifest-full.json', (m) => (m.contributes.slashCommands = [{ id: 'x', name: 'x', title: { en: 'X' } }]));
-  const { manifest, problems } = validateManifest(m);
-  assert.equal(manifest, null);
-  assert.ok(problems.some((p) => p.code === 'contribution_not_taken' && p.path === '/contributes/slashCommands'), JSON.stringify(problems));
 });
 
 test('an unknown format, api, capability, hook, event or contribution is refused', () => {
@@ -807,12 +949,9 @@ test('srn-fixtures.json reads as the API answers', async () => {
     assert.deepEqual(got.installed.extension, p.versionStateExtension, p.name);
     assert.equal(got.kind, 'extension');
   }
-  // the extension limits as /config gives them: what Harness imports, within the defaults Codeg falls back to
+  // the extension limits as /config gives them: what Harness imports, Codeg's built-in official limits
   const { limits } = (await config(e)).extensions;
-  assert.deepEqual(Object.keys(limits).sort(), Object.keys(SRN.defaultLimits).sort());
-  for (const [k, v] of Object.entries(limits)) assert.ok(Number.isInteger(v) && v > 0 && v <= SRN.defaultLimits[k], k);
-  assert.equal(limits.files, SRN.defaultLimits.files);
-  assert.equal(limits.panelSpecBytes, SRN.defaultLimits.panelSpecBytes);
+  assert.deepEqual(limits, SRN.defaultLimits);
 });
 
 test('/config gives extensions.limits while extensions are on and leaves them out while off', async () => {
@@ -820,6 +959,7 @@ test('/config gives extensions.limits while extensions are on and leaves them ou
   assert.deepEqual(on.extensions, { limits: { ...SERVED_EXTENSION_LIMITS } });
   // what Harness can import now: a package with its zip in a Worker's memory
   assert.equal(SERVED_EXTENSION_LIMITS.packageBytes, 24 * 1024 * 1024);
+  assert.equal(SERVED_EXTENSION_LIMITS.runtimeBytes, 24 * 1024 * 1024);
   // the general limits stay what they were
   assert.deepEqual(on.limits.files, LIMITS.files);
   const off = await config(apiEnv('off'));

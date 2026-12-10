@@ -72,19 +72,20 @@ export interface ExtensionProblem {
    * manifest_missing, manifest_unreadable, manifest_invalid (with `detail`:
    * what Codeg's validation says), format_unknown, api_unknown,
    * capability_unknown, hook_unknown, event_unknown, contribution_unknown,
-   * platform_unknown (each: a name only a newer Codeg knows),
-   * contribution_not_taken (a kind Codeg knows that Harness does not take
-   * yet: TAKEN_CONTRIBUTIONS), and the rules
+   * platform_unknown (each: a name only a newer Codeg knows), and the rules
    * Codeg checks a manifest against beyond its schema (requires_runtime,
    * missing_capability, duplicate_id, no_placements, duplicate_placement,
    * nav_without_page, multiple_nav_panels, too_many_panel_actions,
    * duplicate_panel_action, panel_actions_without_page,
-   * panel_action_without_command, unknown_reference (an action's command
-   * that is not one of contributes.commands), frame_entry_invalid,
-   * declarative_entry_not_json, hook_timeout_out_of_range,
-   * too_many_status_bar_items, settings_version_not_positive,
-   * invalid_setting_field, tool_schema_not_object, invalid_mcp_server,
-   * invalid_agent, empty_theme, invalid_cron, invalid_recommendation);
+   * panel_action_without_command, unknown_reference (a command or panel
+   * an action or a mount point names that contributes does not declare),
+   * frame_entry_invalid, declarative_entry_not_json, hook_cannot_deny,
+   * hook_timeout_out_of_range, too_many_status_bar_items,
+   * settings_version_not_positive, invalid_setting_field,
+   * tool_schema_not_object, invalid_mcp_server, invalid_agent, empty_theme,
+   * invalid_cron, invalid_recommendation, and the phase-two mount points'
+   * too_many_contributions, panel_not_frame, panel_not_placeable and
+   * invalid_mount (with MountIssue's name in `detail`));
    * file_missing, not_a_file (a file the manifest names); invalid_tree
    * (with the tree hash's error code as `detail`);
    * id_publisher (the id's publisher is not the item's, or is a prefix
@@ -189,6 +190,7 @@ interface PanelActionPart {
 }
 interface HookPart {
   event: string;
+  onError?: 'pass' | 'deny';
   timeoutMs?: number | null;
 }
 interface McpPart {
@@ -251,6 +253,67 @@ interface TemplatePart {
   cron?: string | null;
   icon?: string | null;
 }
+// the phase-two mount points (manifest/mounts.rs)
+/** What a button or menu item does (MountAction): exactly one of command, panel and insertText. */
+interface MountActionPart {
+  command?: string | null;
+  args?: unknown;
+  panel?: string | null;
+  insertText?: string | null;
+}
+interface TimelineItemPart {
+  id: string;
+  title: Text;
+  spec?: string | null;
+  panel?: string | null;
+}
+interface ToolRendererPart {
+  id: string;
+  tools?: string[];
+  kinds?: string[];
+}
+interface SlashCommandPart {
+  id: string;
+  name: string;
+  title: Text;
+  description?: Text | null;
+}
+interface AttachmentSourcePart {
+  id: string;
+  title: Text;
+  icon?: string | null;
+  placeholder?: Text | null;
+}
+interface ComposerActionPart {
+  id: string;
+  title: Text;
+  icon?: string | null;
+  action?: MountActionPart | null;
+  menu?: { id: string; title: Text; action: MountActionPart }[];
+}
+interface ActionMountPart {
+  id: string;
+  title: Text;
+  icon?: string | null;
+  action: MountActionPart;
+}
+interface FileViewerPart {
+  id: string;
+  title: Text;
+  patterns: string[];
+  panel: string;
+}
+interface SidebarViewPart {
+  id: string;
+  title: Text;
+  icon?: string | null;
+  panel: string;
+}
+interface NewWorkspaceItemPart {
+  id: string;
+  title: Text;
+  description?: Text | null;
+}
 interface ContributesPart {
   settings?: { version: number; migrate?: boolean; fields?: SettingFieldPart[] } | null;
   tools?: ToolPart[];
@@ -265,6 +328,18 @@ interface ContributesPart {
   terminalThemes?: ThemePart[];
   quickMessages?: { id: string; title?: Text }[];
   automationTemplates?: TemplatePart[];
+  timelineItems?: TimelineItemPart[];
+  toolRenderers?: ToolRendererPart[];
+  slashCommands?: SlashCommandPart[];
+  attachmentSources?: AttachmentSourcePart[];
+  composerActions?: ComposerActionPart[];
+  sessionActions?: ActionMountPart[];
+  workspaceActions?: ActionMountPart[];
+  workspaceBadges?: { id: string; title: Text }[];
+  fileViewers?: FileViewerPart[];
+  sidebarViews?: SidebarViewPart[];
+  newWorkspaceItems?: NewWorkspaceItemPart[];
+  usageSources?: { id: string; title: Text; icon?: string | null }[];
 }
 
 const contributesOf = (m: ExtensionManifest): ContributesPart => (m.contributes ?? {}) as ContributesPart;
@@ -290,14 +365,6 @@ export const KNOWN_CONTRIBUTIONS = new Set(Object.keys(DEFS.Contributes?.propert
 export const PLATFORM_KEYS: ReadonlySet<string> = new Set(['darwin-aarch64', 'darwin-x86_64', 'linux-aarch64', 'linux-x86_64', 'windows-aarch64', 'windows-x86_64']);
 
 /**
- * The contributions Harness takes. Codeg's other kinds (its phase-two mount
- * points: timelineItems, slashCommands, sidebarViews, ...) come with rules of
- * validate.rs not mirrored here yet, so a package with one is refused
- * (`contribution_not_taken`) rather than listed and refused at install.
- */
-const TAKEN_CONTRIBUTIONS: ReadonlySet<string> = new Set(['settings', 'tools', 'commands', 'panels', 'statusBar', 'hooks', 'events', 'mcp', 'agents', 'themes', 'terminalThemes', 'quickMessages', 'automationTemplates']);
-
-/**
  * The capability a hook or an event needs (capability.rs required_capability):
  * `hooks:<first part>`, `events:<first part>`, except the workspace ones.
  */
@@ -321,6 +388,35 @@ const MAX_HOOK_TIMEOUT_MS = 10_000;
 const MAX_STATUS_BAR_ITEMS = 3;
 const MAX_PANEL_ACTIONS = 3;
 const MAX_EXTENSION_AGENT_ID_LEN = 64;
+/** The phase-two mount points: each kind's limit per extension (manifest/mounts.rs MAX_*), and the kind as ManifestProblem names it (ContributionKind). */
+const MOUNT_KINDS: readonly (readonly [key: string, max: number, kind: string])[] = [
+  ['timelineItems', 16, 'timelineItem'],
+  ['toolRenderers', 16, 'toolRenderer'],
+  ['slashCommands', 16, 'slashCommand'],
+  ['attachmentSources', 4, 'attachmentSource'],
+  ['composerActions', 4, 'composerAction'],
+  ['sessionActions', 8, 'sessionAction'],
+  ['workspaceActions', 4, 'workspaceAction'],
+  ['workspaceBadges', 1, 'workspaceBadge'],
+  ['fileViewers', 8, 'fileViewer'],
+  ['sidebarViews', 2, 'sidebarView'],
+  ['newWorkspaceItems', 4, 'newWorkspaceItem'],
+  ['usageSources', 4, 'usageSource'],
+];
+/** The mount points the process answers or writes (validate.rs check_runtime_only, phase two), with RuntimeOnly's words. */
+const RUNTIME_MOUNTS: readonly (readonly [key: string, what: string])[] = [
+  ['timelineItems', 'timeline items'],
+  ['toolRenderers', 'tool renderers'],
+  ['slashCommands', 'slash commands'],
+  ['attachmentSources', 'attachment sources'],
+  ['workspaceBadges', 'workspace badges'],
+  ['newWorkspaceItems', 'new-workspace form items'],
+  ['usageSources', 'usage sources'],
+];
+const MAX_COMPOSER_MENU_ITEMS = 16;
+const MAX_TOOL_RENDERER_MATCHES = 16;
+const MAX_FILE_VIEWER_PATTERNS = 16;
+const MAX_FILE_VIEWER_PATTERN_BYTES = 256;
 const U32_MAX = 4_294_967_295;
 
 let validator: Validator | null = null;
@@ -638,6 +734,22 @@ function localizedTexts(m: ExtensionManifest): [string, Text][] {
   titled(c.terminalThemes, 'terminalThemes');
   titled(c.quickMessages, 'quickMessages');
   (c.automationTemplates ?? []).forEach((t, i) => out.push([`/contributes/automationTemplates/${i}/title`, t.title], [`/contributes/automationTemplates/${i}/description`, t.description]));
+  // the phase-two mount points' texts (manifest/mounts.rs: every LocalizedText)
+  titled(c.timelineItems, 'timelineItems');
+  titled(c.slashCommands, 'slashCommands');
+  (c.slashCommands ?? []).forEach((x, i) => out.push([`/contributes/slashCommands/${i}/description`, x.description]));
+  titled(c.attachmentSources, 'attachmentSources');
+  (c.attachmentSources ?? []).forEach((x, i) => out.push([`/contributes/attachmentSources/${i}/placeholder`, x.placeholder]));
+  titled(c.composerActions, 'composerActions');
+  (c.composerActions ?? []).forEach((x, i) => titled(x.menu, `composerActions/${i}/menu`));
+  titled(c.sessionActions, 'sessionActions');
+  titled(c.workspaceActions, 'workspaceActions');
+  titled(c.workspaceBadges, 'workspaceBadges');
+  titled(c.fileViewers, 'fileViewers');
+  titled(c.sidebarViews, 'sidebarViews');
+  titled(c.newWorkspaceItems, 'newWorkspaceItems');
+  (c.newWorkspaceItems ?? []).forEach((x, i) => out.push([`/contributes/newWorkspaceItems/${i}/description`, x.description]));
+  titled(c.usageSources, 'usageSources');
   return out.filter((x): x is [string, Text] => isObject(x[1]));
 }
 
@@ -721,11 +833,9 @@ function manifestRules(m: ExtensionManifest): ExtensionProblem[] {
     }
   });
   (c.automationTemplates ?? []).forEach((t, i) => icon(`/contributes/automationTemplates/${i}/icon`, t.icon));
+  (c.timelineItems ?? []).forEach((t, i) => path(`/contributes/timelineItems/${i}/spec`, t.spec));
+  for (const [key, list] of mountIcons(c)) list.forEach((x, i) => icon(`/contributes/${key}/${i}/icon`, x.icon));
   if (c.settings && c.settings.version > U32_MAX) bad('manifest_invalid', '/contributes/settings/version', 'settings.version is too large');
-
-  for (const k of Object.keys(c)) {
-    if (KNOWN_CONTRIBUTIONS.has(k) && !TAKEN_CONTRIBUTIONS.has(k)) bad('contribution_not_taken', `/contributes/${seg(k)}`, `Harness does not take ${k} yet`);
-  }
 
   // validate.rs check_runtime_only
   if (!rt) {
@@ -740,6 +850,8 @@ function manifestRules(m: ExtensionManifest): ExtensionProblem[] {
       if (p.ui === 'declarative' && !p.entry) needs(`/contributes/panels/${i}`, 'a panel without an entry file');
     });
     if (c.settings?.migrate) needs('/contributes/settings/migrate', 'settings migration');
+    // phase two: the mount points the process answers or writes
+    for (const [key, what] of RUNTIME_MOUNTS) if ((c[key as keyof ContributesPart] as unknown[] | undefined)?.length) needs(`/contributes/${key}`, what);
   }
 
   // check_capabilities (an unused hooks:*/events:* capability is only a warning in Codeg: not told here)
@@ -752,6 +864,7 @@ function manifestRules(m: ExtensionManifest): ExtensionProblem[] {
     const need = eventCapability(e);
     if (!declared.has(need)) bad('missing_capability', `/contributes/events/${i}`, `needs the ${need} capability`);
   });
+  if (c.timelineItems?.length && !declared.has('timeline:write')) bad('missing_capability', '/contributes/timelineItems', 'needs the timeline:write capability');
 
   // check_ids
   const duplicates = (kind: string, base: string, field: string, ids: string[]) => {
@@ -774,12 +887,28 @@ function manifestRules(m: ExtensionManifest): ExtensionProblem[] {
   duplicates('terminalTheme', '/contributes/terminalThemes', '/id', (c.terminalThemes ?? []).map((x) => x.id));
   duplicates('quickMessage', '/contributes/quickMessages', '/id', (c.quickMessages ?? []).map((x) => x.id));
   duplicates('automationTemplate', '/contributes/automationTemplates', '/id', (c.automationTemplates ?? []).map((x) => x.id));
+  // phase two
+  duplicates('timelineItem', '/contributes/timelineItems', '/id', (c.timelineItems ?? []).map((x) => x.id));
+  duplicates('toolRenderer', '/contributes/toolRenderers', '/id', (c.toolRenderers ?? []).map((x) => x.id));
+  duplicates('slashCommand', '/contributes/slashCommands', '/id', (c.slashCommands ?? []).map((x) => x.id));
+  duplicates('slashCommand', '/contributes/slashCommands', '/name', (c.slashCommands ?? []).map((x) => x.name));
+  duplicates('attachmentSource', '/contributes/attachmentSources', '/id', (c.attachmentSources ?? []).map((x) => x.id));
+  duplicates('composerAction', '/contributes/composerActions', '/id', (c.composerActions ?? []).map((x) => x.id));
+  (c.composerActions ?? []).forEach((a, i) => duplicates('composerAction', `/contributes/composerActions/${i}/menu`, '/id', (a.menu ?? []).map((x) => x.id)));
+  duplicates('sessionAction', '/contributes/sessionActions', '/id', (c.sessionActions ?? []).map((x) => x.id));
+  duplicates('workspaceAction', '/contributes/workspaceActions', '/id', (c.workspaceActions ?? []).map((x) => x.id));
+  duplicates('workspaceBadge', '/contributes/workspaceBadges', '/id', (c.workspaceBadges ?? []).map((x) => x.id));
+  duplicates('fileViewer', '/contributes/fileViewers', '/id', (c.fileViewers ?? []).map((x) => x.id));
+  duplicates('sidebarView', '/contributes/sidebarViews', '/id', (c.sidebarViews ?? []).map((x) => x.id));
+  duplicates('newWorkspaceItem', '/contributes/newWorkspaceItems', '/id', (c.newWorkspaceItems ?? []).map((x) => x.id));
+  duplicates('usageSource', '/contributes/usageSources', '/id', (c.usageSources ?? []).map((x) => x.id));
 
-  // check_panels
+  // check_panels: a panel only a phase-two mount point shows needs no placement of its own (mounted_panels)
   const panels = c.panels ?? [];
+  const mounted = mountedPanels(c);
   panels.forEach((p, i) => {
     const base = `/contributes/panels/${i}`;
-    if (!p.placements.length) bad('no_placements', `${base}/placements`, 'a panel needs at least one placement');
+    if (!p.placements.length && !mounted.has(p.id)) bad('no_placements', `${base}/placements`, 'a panel needs at least one placement');
     if (new Set(p.placements).size !== p.placements.length) bad('duplicate_placement', `${base}/placements`, 'a placement is listed twice');
     if (p.nav && !p.placements.includes('page')) bad('nav_without_page', `${base}/nav`, '`nav` needs the `page` placement');
     if (p.ui === 'frame') {
@@ -808,6 +937,8 @@ function manifestRules(m: ExtensionManifest): ExtensionProblem[] {
 
   // check_hooks
   (c.hooks ?? []).forEach((h, i) => {
+    // the title hook keeps or replaces a title: there is nothing to refuse, so a failure cannot deny either
+    if (h.event === 'conversation.create.before' && h.onError === 'deny') bad('hook_cannot_deny', `/contributes/hooks/${i}/onError`, `the ${h.event} hook cannot deny, so \`onError: "deny"\` is not allowed`);
     const t = h.timeoutMs ?? null;
     if (t !== null && (t === 0 || t > MAX_HOOK_TIMEOUT_MS)) bad('hook_timeout_out_of_range', `/contributes/hooks/${i}/timeoutMs`, `hook timeout ${t} ms is outside 1–${MAX_HOOK_TIMEOUT_MS} ms`);
   });
@@ -834,8 +965,8 @@ function manifestRules(m: ExtensionManifest): ExtensionProblem[] {
     const issue = (at: string, why: string) => bad('invalid_mcp_server', at, `MCP server ${JSON.stringify(s.id)}: ${why}`);
     for (const [name, value] of Object.entries(s.env ?? {})) {
       const at = `${base}/env/${seg(name)}`;
+      // (a `CODEG_` name is a name like any other)
       if (!ENV_NAME.test(name)) issue(at, `invalid environment variable name ${JSON.stringify(name)}`);
-      else if (name.toUpperCase().startsWith('CODEG_')) issue(at, `environment variable ${JSON.stringify(name)} is reserved for Codeg`);
       const keys = settingReferences(value);
       if (keys === null) issue(at, `environment variable ${JSON.stringify(name)} has a malformed \`\${setting:…}\` reference`);
       else for (const key of keys) if (!settingKeys.has(key)) issue(at, `environment variable ${JSON.stringify(name)} refers to undeclared setting ${JSON.stringify(key)}`);
@@ -906,6 +1037,97 @@ function manifestRules(m: ExtensionManifest): ExtensionProblem[] {
   (m.recommends ?? []).forEach((r, i) => {
     if (!isHarnessRef(r.ref)) bad('invalid_recommendation', `/recommends/${i}/ref`, `recommendation ${JSON.stringify(r.ref)} is not \`<publisher>/<name>\``);
   });
+
+  out.push(...mountProblems(c));
+  return out;
+}
+
+/** The ids of the panels a phase-two mount point shows in a place of its own: a timeline item's, a file viewer's, a sidebar view's (validate.rs mounted_panels). An action's panel is not one: it opens as a workspace tab or a page. */
+function mountedPanels(c: ContributesPart): Set<string> {
+  const ids = new Set<string>();
+  for (const t of c.timelineItems ?? []) if (t.panel != null) ids.add(t.panel);
+  for (const v of c.fileViewers ?? []) ids.add(v.panel);
+  for (const v of c.sidebarViews ?? []) ids.add(v.panel);
+  return ids;
+}
+
+/** The phase-two mount points with an icon, by their key (validate.rs validate_package's list). */
+const mountIcons = (c: ContributesPart): [string, { icon?: string | null }[]][] => [
+  ['attachmentSources', c.attachmentSources ?? []],
+  ['composerActions', c.composerActions ?? []],
+  ['sessionActions', c.sessionActions ?? []],
+  ['workspaceActions', c.workspaceActions ?? []],
+  ['sidebarViews', c.sidebarViews ?? []],
+  ['usageSources', c.usageSources ?? []],
+];
+
+/** A slash command name: 1–32 lowercase ASCII letters, digits or `-`, starting with a letter or digit (validate.rs is_slash_command_name). */
+const isSlashCommandName = (name: string) => /^[a-z0-9][a-z0-9-]{0,31}$/.test(name);
+
+/**
+ * The phase-two mount point rules (validate.rs check_mounts): each kind's
+ * limit, actions with exactly one target, references to declared commands
+ * and panels, frame panels where a frame is drawn, and each kind's shape.
+ * (The locale checks there only warn.)
+ */
+function mountProblems(c: ContributesPart): ExtensionProblem[] {
+  const out: ExtensionProblem[] = [];
+  const bad = (code: string, path: string, detail: string) => out.push({ code, path, detail });
+  for (const [key, max, kind] of MOUNT_KINDS) {
+    const count = (c[key as keyof ContributesPart] as unknown[] | undefined)?.length ?? 0;
+    if (count > max) bad('too_many_contributions', `/contributes/${key}`, `${count} ${kind} contributions; at most ${max}`);
+  }
+  const invalid = (path: string, kind: string, id: string, reason: string, why: string) => bad('invalid_mount', path, `${kind} ${JSON.stringify(id)}: ${reason}: ${why}`);
+  const commands = new Set((c.commands ?? []).map((x) => x.id));
+  // panel id → how it is drawn, and whether it has a placement
+  const panels = new Map((c.panels ?? []).map((p) => [p.id, { frame: p.ui === 'frame', placed: p.placements.length > 0 }]));
+  // a panel that must exist; a frame panel when `frame`; with a placement to open it in when `placeable` (an action's panel)
+  const checkPanel = (path: string, id: string, frame: boolean, placeable: boolean) => {
+    const p = panels.get(id);
+    if (!p) bad('unknown_reference', path, `no panel with id ${JSON.stringify(id)}`);
+    else if (frame && !p.frame) bad('panel_not_frame', path, `panel ${JSON.stringify(id)} must be a frame panel (\`ui: "frame"\`)`);
+    else if (placeable && !p.placed) bad('panel_not_placeable', path, `panel ${JSON.stringify(id)} has no placement an action can open it in`);
+  };
+  const checkAction = (path: string, kind: string, id: string, a: MountActionPart, insertAllowed: boolean) => {
+    const targets = [a.command, a.panel, a.insertText].filter((t) => t != null).length;
+    if (targets !== 1) invalid(path, kind, id, 'actionTargets', 'an action needs exactly one of `command`, `panel` and `insertText`');
+    if (a.insertText != null && !insertAllowed) invalid(`${path}/insertText`, kind, id, 'insertTextNotAllowed', '`insertText` is only for composer actions');
+    if (a.command != null && !commands.has(a.command)) bad('unknown_reference', `${path}/command`, `no command with id ${JSON.stringify(a.command)}`);
+    if (a.panel != null) checkPanel(`${path}/panel`, a.panel, false, true);
+  };
+
+  (c.timelineItems ?? []).forEach((t, i) => {
+    const base = `/contributes/timelineItems/${i}`;
+    if ((t.spec != null) === (t.panel != null)) invalid(base, 'timelineItem', t.id, 'rendererTargets', 'a timeline item needs exactly one of `spec` and `panel`');
+    if (t.spec != null && extensionOf(t.spec) !== 'json') invalid(`${base}/spec`, 'timelineItem', t.id, 'specNotJson', "a timeline item's spec must be a `.json` file");
+    if (t.panel != null) checkPanel(`${base}/panel`, t.panel, true, false);
+  });
+  (c.toolRenderers ?? []).forEach((r, i) => {
+    const base = `/contributes/toolRenderers/${i}`;
+    const matches = (r.tools?.length ?? 0) + (r.kinds?.length ?? 0);
+    if (matches === 0) invalid(base, 'toolRenderer', r.id, 'noToolMatch', 'a tool renderer needs at least one of `tools` and `kinds`');
+    else if (matches > MAX_TOOL_RENDERER_MATCHES) invalid(base, 'toolRenderer', r.id, 'tooManyToolMatches', `a tool renderer lists more than ${MAX_TOOL_RENDERER_MATCHES} tool names and kinds`);
+  });
+  (c.slashCommands ?? []).forEach((x, i) => {
+    if (!isSlashCommandName(x.name)) invalid(`/contributes/slashCommands/${i}/name`, 'slashCommand', x.id, 'slashNameInvalid', 'a slash command name must be 1–32 lowercase letters, digits or `-`');
+  });
+  (c.composerActions ?? []).forEach((a, i) => {
+    const base = `/contributes/composerActions/${i}`;
+    const menu = a.menu ?? [];
+    if ((a.action != null) === menu.length > 0) invalid(base, 'composerAction', a.id, 'actionOrMenu', 'a composer action needs exactly one of `action` and `menu`');
+    if (menu.length > MAX_COMPOSER_MENU_ITEMS) invalid(`${base}/menu`, 'composerAction', a.id, 'menuTooLong', `a composer action's menu has more than ${MAX_COMPOSER_MENU_ITEMS} items`);
+    if (a.action != null) checkAction(`${base}/action`, 'composerAction', a.id, a.action, true);
+    menu.forEach((item, j) => checkAction(`${base}/menu/${j}/action`, 'composerAction', a.id, item.action, true));
+  });
+  (c.sessionActions ?? []).forEach((a, i) => checkAction(`/contributes/sessionActions/${i}/action`, 'sessionAction', a.id, a.action, false));
+  (c.workspaceActions ?? []).forEach((a, i) => checkAction(`/contributes/workspaceActions/${i}/action`, 'workspaceAction', a.id, a.action, false));
+  (c.fileViewers ?? []).forEach((v, i) => {
+    const base = `/contributes/fileViewers/${i}`;
+    const ok = v.patterns.length > 0 && v.patterns.length <= MAX_FILE_VIEWER_PATTERNS && v.patterns.every((p) => p.length > 0 && enc.encode(p).length <= MAX_FILE_VIEWER_PATTERN_BYTES);
+    if (!ok) invalid(`${base}/patterns`, 'fileViewer', v.id, 'patternsInvalid', `a file viewer needs 1–${MAX_FILE_VIEWER_PATTERNS} patterns of at most ${MAX_FILE_VIEWER_PATTERN_BYTES} bytes`);
+    checkPanel(`${base}/panel`, v.panel, true, false);
+  });
+  (c.sidebarViews ?? []).forEach((v, i) => checkPanel(`/contributes/sidebarViews/${i}/panel`, v.panel, false, false));
   return out;
 }
 
@@ -989,6 +1211,8 @@ export function contributionCounts(manifest: ExtensionManifest): ExtensionContri
     terminalThemes: c.terminalThemes?.length ?? 0,
     quickMessages: c.quickMessages?.length ?? 0,
     automationTemplates: c.automationTemplates?.length ?? 0,
+    // the phase-two kinds, left out while they are 0 (so a phase-one manifest's counts read as they did)
+    ...Object.fromEntries(MOUNT_KINDS.map(([key]) => [key, (c[key as keyof ContributesPart] as unknown[] | undefined)?.length ?? 0]).filter(([, n]) => n)),
   };
 }
 
@@ -1019,6 +1243,9 @@ function referenceProblems(files: PackageFile[], m: ExtensionManifest): Extensio
     for (const [k, p] of Object.entries(b?.binary ?? {})) need(`/contributes/agents/${i}/distribution/bundled/binary/${k}`, p);
   });
   (c.automationTemplates ?? []).forEach((t, i) => need(`/contributes/automationTemplates/${i}/icon`, iconFile(t.icon)));
+  // phase two: timeline item specs and mount point icons
+  (c.timelineItems ?? []).forEach((t, i) => need(`/contributes/timelineItems/${i}/spec`, t.spec));
+  for (const [key, list] of mountIcons(c)) list.forEach((x, i) => need(`/contributes/${key}/${i}/icon`, iconFile(x.icon)));
   return out;
 }
 
@@ -1086,8 +1313,30 @@ export class TreeError extends Error {
   }
 }
 
-/** Where a link leads, from the root ('' is the root itself); null when it leaves the package or passes through another link. */
-function resolveLink(linkPath: string, target: string, links: Set<string>): string | null {
+/**
+ * Whether two segments may name the same item on some file system
+ * (tree_hash.rs segments_may_alias): equal ignoring ASCII letter case, or
+ * either has a character outside ASCII or a `~` (case folding, Unicode
+ * normalization, Windows short names).
+ */
+const plainSegment = (s: string) => /^[\x00-\x7f]*$/.test(s) && !s.includes('~');
+const asciiLower = (s: string) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
+const segmentsMayAlias = (a: string, b: string) => !plainSegment(a) || !plainSegment(b) || asciiLower(a) === asciiLower(b);
+
+/** Whether `path` may name one of the package's links (tree_hash.rs PackageLinks::may_be_link, paths_may_alias): as many segments as a link, each pair may alias. */
+function mayBeLink(path: string, links: string[][]): boolean {
+  const segments = path.split('/');
+  return links.some((link) => link.length === segments.length && link.every((s, i) => segmentsMayAlias(s, segments[i])));
+}
+
+/**
+ * Where a link leads, from the root ('' is the root itself); null when it
+ * leaves the package, has a segment that is not portable (even one a later
+ * `..` removes), passes through another link under any spelling a file
+ * system may take for it, or resolves to a path that is not portable
+ * (tree_hash.rs resolve_link_target with PackageLinks::resolve).
+ */
+function resolveLink(linkPath: string, target: string, links: string[][]): string | null {
   if (target === '' || target.startsWith('/') || target.includes('\\') || target.includes(':') || target.includes('\0')) return null;
   const stack = linkPath.split('/').slice(0, -1);
   const parts = target.split('/');
@@ -1099,8 +1348,9 @@ function resolveLink(linkPath: string, target: string, links: Set<string>): stri
       stack.pop();
       continue;
     }
+    if (packagePathProblem(part) !== null) return null;
     stack.push(part);
-    if (i < parts.length - 1 && links.has(stack.join('/'))) return null;
+    if (i < parts.length - 1 && mayBeLink(stack.join('/'), links)) return null;
   }
   const resolved = stack.join('/');
   return resolved === '' || packagePathProblem(resolved) === null ? resolved : null;
@@ -1136,7 +1386,8 @@ function checkEntries(entries: Exclude<TreeEntry, { type: 'dir' }>[]): void {
     kinds.set(e.path, e.type);
     note(e.path);
   }
-  const links = new Set([...kinds].filter(([, k]) => k === 'symlink').map(([p]) => p));
+  // (Codeg also refuses a package whose links take over a million steps to check, symlinksTooComplex: Harness keeps no links)
+  const links = [...kinds].filter(([, k]) => k === 'symlink').map(([p]) => p.split('/'));
   for (const e of entries) if (e.type === 'symlink' && resolveLink(e.path, e.target, links) === null) throw new TreeError('symlinkEscapes', e.path);
 }
 

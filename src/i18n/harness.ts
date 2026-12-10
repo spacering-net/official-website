@@ -174,7 +174,31 @@ export interface HarnessDict {
     noGrants: string;
     contributes: string;
     parts: Record<
-      'settings' | 'tools' | 'commands' | 'panels' | 'statusBar' | 'hooks' | 'events' | 'mcp' | 'agents' | 'themes' | 'terminalThemes' | 'quickMessages' | 'automationTemplates',
+      | 'settings'
+      | 'tools'
+      | 'commands'
+      | 'panels'
+      | 'statusBar'
+      | 'hooks'
+      | 'events'
+      | 'mcp'
+      | 'agents'
+      | 'themes'
+      | 'terminalThemes'
+      | 'quickMessages'
+      | 'automationTemplates'
+      | 'timelineItems'
+      | 'toolRenderers'
+      | 'slashCommands'
+      | 'attachmentSources'
+      | 'composerActions'
+      | 'sessionActions'
+      | 'workspaceActions'
+      | 'workspaceBadges'
+      | 'fileViewers'
+      | 'sidebarViews'
+      | 'newWorkspaceItems'
+      | 'usageSources',
       (n: number) => string
     >;
     id: string;
@@ -464,6 +488,18 @@ export const harnessDicts: Record<Lang, HarnessDict> = {
         terminalThemes: (n) => `${n} terminal theme${n === 1 ? '' : 's'}`,
         quickMessages: (n) => `${n} quick message${n === 1 ? '' : 's'}`,
         automationTemplates: (n) => `${n} automation template${n === 1 ? '' : 's'}`,
+        timelineItems: (n) => `${n} timeline item kind${n === 1 ? '' : 's'}`,
+        toolRenderers: (n) => `${n} tool renderer${n === 1 ? '' : 's'}`,
+        slashCommands: (n) => `${n} slash command${n === 1 ? '' : 's'}`,
+        attachmentSources: (n) => `${n} attachment source${n === 1 ? '' : 's'}`,
+        composerActions: (n) => `${n} message input button${n === 1 ? '' : 's'}`,
+        sessionActions: (n) => `${n} conversation action${n === 1 ? '' : 's'}`,
+        workspaceActions: (n) => `${n} workspace action${n === 1 ? '' : 's'}`,
+        workspaceBadges: (n) => `${n} workspace badge${n === 1 ? '' : 's'}`,
+        fileViewers: (n) => `${n} file viewer${n === 1 ? '' : 's'}`,
+        sidebarViews: (n) => `${n} sidebar view${n === 1 ? '' : 's'}`,
+        newWorkspaceItems: (n) => `${n} new-workspace field${n === 1 ? '' : 's'}`,
+        usageSources: (n) => `${n} usage source${n === 1 ? '' : 's'}`,
       },
       id: 'Extension id',
       codeg: 'Codeg',
@@ -790,6 +826,18 @@ export const harnessDicts: Record<Lang, HarnessDict> = {
         terminalThemes: (n) => `终端配色 ${n}`,
         quickMessages: (n) => `快捷消息 ${n}`,
         automationTemplates: (n) => `自动化模板 ${n}`,
+        timelineItems: (n) => `时间线条目 ${n}`,
+        toolRenderers: (n) => `工具调用渲染 ${n}`,
+        slashCommands: (n) => `斜杠命令 ${n}`,
+        attachmentSources: (n) => `附件来源 ${n}`,
+        composerActions: (n) => `输入框按钮 ${n}`,
+        sessionActions: (n) => `会话操作 ${n}`,
+        workspaceActions: (n) => `工作区操作 ${n}`,
+        workspaceBadges: (n) => `工作区徽标 ${n}`,
+        fileViewers: (n) => `文件查看器 ${n}`,
+        sidebarViews: (n) => `侧栏视图 ${n}`,
+        newWorkspaceItems: (n) => `新建工作区字段 ${n}`,
+        usageSources: (n) => `用量来源 ${n}`,
       },
       id: '扩展 id',
       codeg: 'Codeg',
