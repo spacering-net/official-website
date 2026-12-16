@@ -35,6 +35,10 @@ const c = zh
       title: '使用 SRN 账号登录',
       loading: '正在读取授权请求…',
       origin: '来自',
+      returnsTo: '授权后将返回',
+      device: '设备：',
+      warn: '只在你刚在自己的 Codeg 里点了登录时才确认。',
+      relay: '还可以让你的电脑使用 SpaceRing 中继。',
       signIn: '登录以继续',
       signedIn: '当前账号',
       switch: '切换账号',
@@ -49,6 +53,10 @@ const c = zh
       title: 'Sign in with SRN',
       loading: 'Loading the request…',
       origin: 'From',
+      returnsTo: 'Authorizing returns to',
+      device: 'Device:',
+      warn: 'Only confirm if you just clicked Sign in in your own Codeg.',
+      relay: 'It can also connect your computers to SpaceRing’s relay.',
       signIn: 'Sign in to continue',
       signedIn: 'Signed in as',
       switch: 'Switch account',
@@ -120,8 +128,19 @@ const c = zh
             {/* a Codeg Web's address: the one way to tell which server is asking */}
             <p class="origin" data-origin hidden>
               <ConsoleIcon name="web" class="origin__icon" />
-              <span>{c.origin} <bdi class="origin__host" data-origin-host></bdi></span>
+              <span><span data-origin-label data-web={c.origin} data-server={c.returnsTo}>{c.origin}</span> <bdi class="origin__host" data-origin-host></bdi></span>
             </p>
+            {/*
+              A Codeg server: its address was not registered ahead, so the page
+              says where approval returns to (above), the name the instance gave
+              itself, and to confirm only a sign-in started just now.
+            */}
+            <p class="origin" data-device hidden>
+              <ConsoleIcon name="desktop" class="origin__icon" />
+              <span>{c.device} <bdi class="origin__host" data-device-name></bdi></span>
+            </p>
+            <p class="authz__warn" data-warn hidden>{c.warn}</p>
+            <p class="authz__scope" data-scope-relay hidden>{c.relay}</p>
             <noscript><p class="authz__lede">{c.noscript}</p></noscript>
             <div class="authz__next">
               <a class="btn btn--primary" data-open hidden><span>{c.back}</span><Icon name="arrow" /></a>

@@ -35,6 +35,8 @@ Harness imports run on a schedule. Locally, start them by hand (the queue runs i
 | Intro timing | `src/client/intro.ts` |
 | Where the ring sits in each chapter | `layouts()` in `src/client/chapters.ts` |
 | Sign-in, sessions, ring numbers | `api/auth.ts`, `api/ring-number.ts` |
+| Codeg sign-in (desktop, Codeg Web, codeg-server) and its operations | `api/clients/` (`api/clients/README.md`) |
+| Codeg relay hosting: registered computers, relay tokens, the JWKS, tiers, signing keys and their rotation | `api/relay/` (`api/relay/README.md`), `scripts/relay-plan.mjs`, `scripts/relay-signing-key.mjs` |
 | Database schema | `db/migrations/` and Harness's `db/harness/` (add new files only; do not edit existing migrations; run `pnpm db:migrate:remote` before pushing) |
 | Harness: imports, checks, search and the API | `api/harness/` (the API's shapes: `api/harness/schemas.ts`, published at `/api/harness/v1/openapi.json`) |
 | Harness pages and their copy | `src/pages/[...lang]/harness/`, `src/components/harness/`, `src/i18n/harness.ts` |

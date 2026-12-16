@@ -35,6 +35,8 @@ Harness 的导入按计划任务运行。本地手动触发（队列在开发服
 | 开场节奏 | `src/client/intro.ts` |
 | 每幕戒指的位置 | `src/client/chapters.ts` 的 `layouts()` |
 | 登录、会话、戒指编号 | `api/auth.ts`、`api/ring-number.ts` |
+| Codeg 登录（桌面、Codeg Web、codeg-server）及其运维 | `api/clients/`（`api/clients/README.md`） |
+| Codeg 中继托管：登记的电脑、中继令牌、JWKS、档位、签名密钥及轮换 | `api/relay/`（`api/relay/README.md`）、`scripts/relay-plan.mjs`、`scripts/relay-signing-key.mjs` |
 | 数据库表结构 | `db/migrations/` 和 Harness 的 `db/harness/`（只增不改；推送前先运行 `pnpm db:migrate:remote`） |
 | Harness 的导入、检查、搜索和接口 | `api/harness/`（接口的数据结构在 `api/harness/schemas.ts`，发布在 `/api/harness/v1/openapi.json`） |
 | Harness 的页面和文案 | `src/pages/[...lang]/harness/`、`src/components/harness/`、`src/i18n/harness.ts` |

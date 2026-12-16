@@ -1,8 +1,15 @@
 import { hex } from '../ids';
 
+/** What a connection may hold: the profile, and for Codeg also relay hosting (api/relay/). */
 export const SCOPE = 'profile:read';
+export const RELAY_SCOPE = 'profile:read relay:host';
+export const SCOPES: readonly string[] = [SCOPE, RELAY_SCOPE];
+/** The same, as a SQL list. */
+export const SCOPES_SQL = `('${SCOPE}', '${RELAY_SCOPE}')`;
 export const NOW = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
-export const grantFor = (kind: string) => (kind === 'desktop' ? 'srn-desktop-code-v1' : 'srn-web-code-v1');
+export type ClientType = 'desktop' | 'web' | 'server';
+const GRANTS: Record<ClientType, string> = { desktop: 'srn-desktop-code-v1', web: 'srn-web-code-v1', server: 'srn-server-code-v1' };
+export const grantFor = (kind: ClientType) => GRANTS[kind];
 export const randomValue = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
 export const hash = async (value: string) => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)));
 export const challenge = async (verifier: string) => {
@@ -14,17 +21,35 @@ export const opaque = (v: unknown, min = 43, max = 128): v is string => typeof v
 /** Release and development desktop builds are separate public clients. */
 export const DESKTOP_ID = /^codeg-desktop(?:-[a-z0-9]{1,24})?$/;
 export const WEB_ID = /^codeg-web-[A-Za-z0-9_-]{16,128}$/;
+/** A codeg-server instance's own account: one public client for every instance. */
+export const SERVER_ID = /^codeg-server$/;
 const LOOPBACK = /^http:\/\/127\.0\.0\.1:([1-9][0-9]{3,4})(\/[A-Za-z0-9/_-]{1,64})$/;
+
+/**
+ * A server instance's callback, or null: any http or https origin (Codeg
+ * server runs on private networks and plain HTTP too) with the registered
+ * path and nothing else, written exactly as the URL parser writes it, so one
+ * address has one spelling.
+ */
+export function serverCallback(uri: unknown, path: string): URL | null {
+  if (typeof uri !== 'string' || uri.length > 512) return null;
+  let url: URL;
+  try { url = new URL(uri); } catch { return null; }
+  if ((url.protocol !== 'http:' && url.protocol !== 'https:') || !url.hostname || url.username || url.password) return null;
+  return url.pathname === path && !url.search && !url.hash && uri === `${url.origin}${path}` ? url : null;
+}
 
 /**
  * The exact address a request may return to. A Web client has one registered
  * HTTPS address. A desktop client listens on a loopback port it picks for
  * each sign-in (RFC 8252 section 7.3), so only the port may differ from the
- * registered `http://127.0.0.1/<path>`.
+ * registered `http://127.0.0.1/<path>`. A server client returns to the
+ * instance the sign-in started from: any origin, the registered path.
  */
 export function redirectAllowed(registration: { client_type: string; redirect_uri: string }, uri: unknown): uri is string {
   if (typeof uri !== 'string') return false;
   if (registration.client_type === 'web') return uri === registration.redirect_uri;
+  if (registration.client_type === 'server') return !!serverCallback(uri, registration.redirect_uri);
   const match = LOOPBACK.exec(uri);
   if (!match) return false;
   const port = Number(match[1]);

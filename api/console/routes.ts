@@ -266,7 +266,8 @@ export function consoleRoutes(session: (c: C) => Promise<SessionUser | null>) {
     const here = ip ? await keyedHash(ip, c.env.BETTER_AUTH_SECRET) : null;
     const { results } = await c.env.DB.prepare(`SELECT e.id, e.type, e.created_at, e.user_agent, e.ip_hash = ?3 AS this_network,
         CASE WHEN e.type IN ('session.created', 'account.linked') THEN json_extract(e.data, '$.provider') END AS provider,
-        CASE WHEN r.client_type = 'web' THEN r.name || ' Web' ELSE r.name END AS client_name,
+        CASE WHEN e.type LIKE 'relay.host_%' THEN json_extract(e.data, '$.name')
+          WHEN r.client_type = 'web' THEN r.name || ' Web' ELSE r.name END AS client_name,
         CASE WHEN e.type = 'session.revoked' THEN json_extract(e.data, '$.count') END AS count
       FROM audit_events e LEFT JOIN client_registrations r ON e.type = 'client.connected' AND r.client_id = json_extract(e.data, '$.client_id')
       WHERE e.user_id = ?1 AND (?2 IS NULL OR e.id < ?2) ORDER BY e.id DESC LIMIT ${PAGE + 1}`).bind(user.id, cursor, here).all<EventRow>();

@@ -138,6 +138,39 @@ html:lang(zh-CN) .authz__title {
   overflow-wrap: anywhere;
 }
 
+/* a Codeg server's name for itself, as it sent it: kept to its lines */
+[data-device-name] {
+  overflow-wrap: anywhere;
+}
+
+/* a Codeg server's request: confirm only a sign-in started just now */
+.authz__warn {
+  max-width: 26em;
+  margin-top: var(--s-4);
+  padding: var(--s-3) var(--s-4);
+  border: 1px solid rgb(var(--prominence-rgb) / 0.32);
+  border-radius: 13px;
+  background: rgb(var(--prominence-rgb) / 0.07);
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--prominence);
+  text-wrap: balance;
+}
+
+/* what a connection may do beyond the profile */
+.authz__scope {
+  max-width: 26em;
+  margin-top: var(--s-3);
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--graphite);
+  text-wrap: balance;
+}
+
+.authz:not([data-state='pending']) :is(.authz__warn, .authz__scope) {
+  display: none;
+}
+
 .authz__next {
   display: flex;
   flex-wrap: wrap;

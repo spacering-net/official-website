@@ -9,6 +9,7 @@ import { withRequest } from './context';
 import { cacheKey, edgeCache, forCache, fromCache, HARNESS_TAG } from './harness/cache';
 import { daily as harnessDaily, runJob, startRegistrySync, type Job } from './harness/jobs';
 import { harnessApi } from './harness/routes';
+import { relayJwks } from './relay/routes';
 import { ringRoutes, type SessionUser } from './rings/routes';
 
 const api = new Hono<{ Bindings: Env }>().basePath('/api');
@@ -137,6 +138,10 @@ export default {
     // the API, or a page rendered on demand; and a request that is not a
     // navigation, for an address with nothing behind it.
     if (pathname === '/api' || pathname.startsWith('/api/')) return withRequest(ctx, () => api.fetch(request, env, ctx));
+    // the relay's public keys (api/relay/): fetched by relays, never by browsers
+    if (pathname === '/.well-known/codeg-relay/jwks.json') {
+      return request.method === 'GET' || request.method === 'HEAD' ? relayJwks(env) : new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
+    }
     const authorization = authorizationPage(pathname);
     if (authorization) return (async () => {
       const url = new URL(request.url);

@@ -71,6 +71,8 @@ if (root) {
   let me: Me | null = null;
   let callback: string | null = null;
   let clientOrigin: string | null = null;
+  // desktop, web or server (a codeg-server instance's own account)
+  let clientType = 'desktop';
   let busy = false;
   let sequence = 0;
 
@@ -160,8 +162,18 @@ if (root) {
       }
       if (data.status !== 'pending') { clearRequest(); notice('decided'); return; }
       if (!Number.isFinite(Date.parse(data.expires_at))) throw new Error('invalid_response');
-      clientOrigin = data.client.type === 'web' ? data.client.origin : null;
+      clientType = data.client.type;
+      clientOrigin = clientType === 'web' || clientType === 'server' ? data.client.origin : null;
       el('origin').hidden = !clientOrigin;
+      // A server's address was not registered: the page says it is where
+      // approval returns to, with the name the instance gave itself.
+      const server = clientType === 'server';
+      const label = el('origin-label');
+      label.textContent = (server ? label.dataset.server : label.dataset.web) ?? '';
+      el('device').hidden = !server;
+      el('device-name').textContent = server ? (data.client.device_name ?? '') : '';
+      el('warn').hidden = !server;
+      el('scope-relay').hidden = !String(data.scope).split(' ').includes('relay:host');
       if (clientOrigin) {
         // Every Web instance is registered at HTTPS on the standard port, so
         // its host alone names it; anything else is shown exactly as sent.
@@ -220,19 +232,32 @@ if (root) {
         } else { await load(); fail(say('Unable to confirm. Review the current status before retrying.', '未能确认，请先检查当前状态再重试。')); }
         return;
       }
+      // A server refused goes back nowhere: its address was never registered.
+      if (data.callback_url === null && clientType === 'server' && decision === 'deny') {
+        clearRequest();
+        title.textContent = say('Denied', '已拒绝');
+        tell(say('Nothing was sent back to that Codeg. You can close this page.', '没有向那个 Codeg 返回任何内容，可以关闭此页面。'));
+        show('done', 'canceled');
+        refocus();
+        return;
+      }
       const url = new URL(data.callback_url);
-      // Web: the instance's registered HTTPS address. Desktop: the loopback
+      // Web: the instance's registered HTTPS address. Server: the instance
+      // shown on the page, its code in the fragment. Desktop: the loopback
       // port Codeg is listening on for this sign-in.
       const port = Number(url.port);
-      const safe = clientOrigin ? url.protocol === 'https:' && url.origin === clientOrigin && url.pathname === '/auth/srn/callback'
-        : url.protocol === 'http:' && url.hostname === '127.0.0.1' && port >= 1024 && port <= 65535 && url.pathname === '/auth/callback';
-      if (!safe || url.username || url.password || url.hash) throw new Error('callback');
+      const answer = new URLSearchParams(url.hash.slice(1));
+      const safe = clientType === 'server'
+        ? (url.protocol === 'https:' || url.protocol === 'http:') && url.origin === clientOrigin && url.pathname === '/srn-callback/' && !url.search && answer.has('code') && answer.has('state')
+        : !url.hash && (clientOrigin ? url.protocol === 'https:' && url.origin === clientOrigin && url.pathname === '/auth/srn/callback'
+          : url.protocol === 'http:' && url.hostname === '127.0.0.1' && port >= 1024 && port <= 65535 && url.pathname === '/auth/callback');
+      if (!safe || url.username || url.password) throw new Error('callback');
       callback = url.href;
       clearRequest();
       const open = el<HTMLAnchorElement>('open');
       open.href = callback;
       open.hidden = false;
-      open.querySelector('span')!.textContent = clientOrigin ? say('Return to Codeg Web', '返回 Codeg Web') : say('Return to Codeg', '返回 Codeg');
+      open.querySelector('span')!.textContent = clientType === 'web' ? say('Return to Codeg Web', '返回 Codeg Web') : say('Return to Codeg', '返回 Codeg');
       if (decision === 'approve') {
         title.textContent = say('Codeg is authorized', '已授权 Codeg');
         tell(say('Returning to Codeg. Codeg will confirm the connection.', '正在返回 Codeg，连接结果以 Codeg 内显示为准。'));

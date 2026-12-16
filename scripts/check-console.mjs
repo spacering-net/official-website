@@ -67,6 +67,15 @@ const ACTIVITY = {
     event(9, 'user.created', -900),
   ],
 };
+const RELAY = {
+  account_srn: 10000,
+  tier: 'free',
+  limits: { hosts: 2, devices: 4, conns: 4, bps: 2097152 },
+  hosts: [
+    { id: uuid(31), host_id: 'k5ufq2vbn3y7xjwd4l6s2hmc7e', name: 'MacBook Pro', created_at: hours(-200), last_token_at: hours(-0.2) },
+    { id: uuid(32), host_id: 'p3xw7tq5mz2ab6ncy4dhk3rf2u', name: 'Studio PC', created_at: hours(-90), last_token_at: null },
+  ],
+};
 const CARD = { card: { number: 10000, name: 'xintaofei', image: AVATAR, since: '2026-10-07T03:12:00.000Z', shared: false, showName: true, showImage: false } };
 // a picture as a provider would give: a five-by-five pattern, mirrored
 const cells = [1, 0, 1, 1, 0, 1, 1, 0, 0, 1, 0, 1, 1, 1, 0];
@@ -92,6 +101,8 @@ async function mock(context, { signedIn = true } = {}) {
     if (url.pathname.startsWith('/api/me/sessions/')) return json({ ok: true, signed_out: 2 });
     if (url.pathname === '/api/me/activity') return json(ACTIVITY);
     if (url.pathname === '/api/me/card') return json(CARD);
+    if (url.pathname === '/api/me/relay/hosts') return json(RELAY);
+    if (url.pathname.startsWith('/api/me/relay/hosts/') && method === 'DELETE') return json({ ok: true });
     if (url.pathname === '/api/auth/sign-out') return json({ success: true });
     return json({ error: 'not_found' }, 404);
   });
@@ -218,7 +229,7 @@ const shoot = async (page, name, clip) => shots && page.screenshot({ path: `shot
 }
 
 // ------------------------------------------------------------ 3. the console
-const sections = ['', 'clients/', 'security/', 'activity/', 'card/', 'backups/'];
+const sections = ['', 'clients/', 'security/', 'activity/', 'card/', 'relay/', 'backups/'];
 for (const [lang, prefix] of [['en', ''], ['zh', '/zh']]) {
   const context = await browser.newContext({ viewport: { width: 1600, height: 1000 }, deviceScaleFactor: 1, locale: lang === 'zh' ? 'zh-CN' : 'en-US' });
   await mock(context);

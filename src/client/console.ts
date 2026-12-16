@@ -19,13 +19,21 @@ interface AccountData {
 interface Client {
   id: string;
   client_name: string;
-  client_type: 'desktop' | 'web';
+  client_type: 'desktop' | 'web' | 'server';
   client_origin: string | null;
   device_name: string | null;
   platform: string;
   created_at: string;
   last_used_at: string;
   status: 'active' | 'expired' | 'revoked' | 'disabled';
+}
+
+/** GET /api/me/relay/hosts */
+interface RelayData {
+  account_srn: number;
+  tier: 'free' | 'paid';
+  limits: { hosts: number; devices: number; conns: number; bps: number };
+  hosts: { id: string; host_id: string; name: string; created_at: string; last_token_at: string | null }[];
 }
 
 /** GET /api/me/sessions */
@@ -359,14 +367,19 @@ function start(root: HTMLElement) {
 
   function clientRow(item: Client) {
     const live = item.status === 'active' || item.status === 'disabled';
-    // A Web connection is held by the service at that address; device and
-    // platform are only what the client said about itself.
-    const title = item.client_origin ? `${item.client_name} Web · ${item.client_origin}` : `${item.client_name} · ${item.device_name ?? system(item.platform)}`;
-    const meta = [item.client_origin || !item.device_name ? null : system(item.platform), at(c.clients.connected, 'date', item.created_at), at(c.clients.used, 'time', item.last_used_at)];
+    // A Web connection is held by the service at that address, a server's by
+    // the instance it signed in from; device and platform are only what the
+    // client said about itself.
+    const web = item.client_type === 'web' && item.client_origin;
+    const title = web
+      ? `${item.client_name} Web · ${item.client_origin}`
+      : `${item.client_name} · ${item.device_name ?? (item.client_type === 'server' && item.client_origin ? item.client_origin : system(item.platform))}`;
+    const where = item.client_type === 'server' ? item.client_origin : web || !item.device_name ? null : system(item.platform);
+    const meta = [where, at(c.clients.connected, 'date', item.created_at), at(c.clients.used, 'time', item.last_used_at)];
     const row = h(
       'li',
       { class: `row${live ? '' : ' row--off'}` },
-      icon(item.client_type === 'web' ? 'web' : 'desktop'),
+      icon(item.client_type === 'desktop' ? 'desktop' : 'web'),
       h('span', { class: 'row__main' }, h('span', { class: 'row__title' }, title), details(meta)),
       h('span', { class: `status${item.status === 'active' ? ' status--on' : ''}` }, c.clients.status[item.status]),
     );
@@ -386,6 +399,53 @@ function start(root: HTMLElement) {
       });
       row.append(button);
     }
+    return row;
+  }
+
+  // ------------------------------------------------------------------ relay
+  async function loadRelay() {
+    const list = $('[data-list="relay"]')!;
+    const mine = epoch;
+    const owner = srn;
+    const data = await get<RelayData>('/api/me/relay/hosts');
+    if (mine !== epoch) return;
+    if (data === 'out') return signedOut();
+    if (!data) return setState('error');
+    if (data.account_srn !== owner) return accountChanged();
+    const r = c.relay;
+    const { limits } = data;
+    const tile = (key: string, text: string) => {
+      const el = $(`[data-tile="${key}"]`);
+      if (el) el.textContent = text;
+    };
+    // bytes a second, in the binary units the limits are set in
+    const rate = limits.bps
+      ? `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(limits.bps >= 1024 * 1024 ? limits.bps / (1024 * 1024) : limits.bps / 1024)} ${limits.bps >= 1024 * 1024 ? 'MiB/s' : 'KiB/s'}`
+      : r.unlimited;
+    tile('relay-tier', r.tiers[data.tier] ?? data.tier);
+    tile('relay-hosts', fill(r.computersValue, { n: String(data.hosts.length), max: String(limits.hosts) }));
+    tile('relay-devices', fill(r.eachValue, { max: String(limits.devices) }));
+    tile('relay-conns', fill(r.eachHint, { n: String(limits.conns), rate }));
+    list.replaceChildren(...data.hosts.map(relayRow));
+    if (!data.hosts.length) list.append(empty(r.empty));
+  }
+
+  function relayRow(host: RelayData['hosts'][number]) {
+    const r = c.relay;
+    // the start of its ID tells two computers of the same name apart
+    const meta = [host.host_id.slice(0, 8), at(r.added, 'date', host.created_at), host.last_token_at ? at(r.lastToken, 'time', host.last_token_at) : r.neverToken];
+    const row = h('li', { class: 'row' }, icon('desktop'), h('span', { class: 'row__main' }, h('span', { class: 'row__title' }, host.name), details(meta)));
+    const button = h('button', { class: 'row__action', type: 'button' }, r.remove) as HTMLButtonElement;
+    confirmed(button, async () => {
+      const mine = epoch;
+      const res = await send(`/api/me/relay/hosts/${encodeURIComponent(host.id)}`, 'DELETE');
+      if (mine !== epoch) return;
+      if (res?.ok || res?.status === 404) return void (await loadRelay());
+      if (res?.status === 401) return signedOut();
+      if (res?.status === 409) return accountChanged();
+      rowError(row);
+    });
+    row.append(button);
     return row;
   }
 
@@ -785,6 +845,7 @@ function start(root: HTMLElement) {
       showMethods(data);
       await loadSessions();
     } else if (section === 'activity') await loadActivity();
+    else if (section === 'relay') await loadRelay();
     else if (section === 'card') card?.load();
   }
 

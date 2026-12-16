@@ -24,7 +24,7 @@
     // Authorization HTML is rendered by the Worker only (no-store, no
     // framing), never placed in assets, so a path alias that misses these
     // rules finds no copy of it there.
-    "run_worker_first": ["/api/*", "/authorize*", "/zh/authorize*", "/harness", "/harness/*", "/zh/harness", "/zh/harness/*", "/ring/*", "/zh/ring/*", "/sitemap.xml", "/sitemap-harness-*"]
+    "run_worker_first": ["/api/*", "/authorize*", "/zh/authorize*", "/harness", "/harness/*", "/zh/harness", "/zh/harness/*", "/ring/*", "/zh/ring/*", "/sitemap.xml", "/sitemap-harness-*", "/.well-known/codeg-relay/*"]
   },
   "d1_databases": [
     {
@@ -124,7 +124,32 @@
     // Codeg extensions (kind 'extension', api/harness/extension.ts; Codeg's plan, section 10.2).
     // Off: no extension is imported, none is on the shelves, and /config names neither the kind
     // nor `extensions`.
-    "HARNESS_EXTENSIONS": "on"
+    "HARNESS_EXTENSIONS": "on",
+    // Relay hosting (api/relay/README.md). The regions and their relay nodes,
+    // served at /api/client/v1/relay/regions. Checked at every use: one rule
+    // broken and the regions and relay tokens answer 503. Raise "rev" with
+    // every change. The signing keys are the secret RELAY_SIGNING_KEYS.
+    "RELAY_REGIONS": {
+      "v": 1,
+      "rev": 1,
+      "regions": [
+        {
+          "id": "jp",
+          "name": "Japan",
+          "names": { "zh-CN": "日本", "zh-TW": "日本", "ja": "日本", "ko": "일본" },
+          "api": "https://spacering.net",
+          "shellDomain": "jp.relay.spacering.net",
+          "nodes": [{ "id": "jp-1", "url": "https://jp-1.relay.spacering.net" }]
+        }
+      ]
+    },
+    // What each tier allows: computers per account; per computer, devices,
+    // concurrent connections and bytes a second (0: no limit). An account is
+    // free unless relay_plans says otherwise (scripts/relay-plan.mjs).
+    "RELAY_TIERS": {
+      "free": { "hosts": 2, "devices": 4, "conns": 4, "bps": 2097152 },
+      "paid": { "hosts": 10, "devices": 16, "conns": 16, "bps": 0 }
+    }
   },
   "triggers": {
     // daily: clear expired sign-in states and sessions, refresh Harness skill

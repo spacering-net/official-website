@@ -201,10 +201,38 @@ const isPlanned = PLANNED_SECTIONS.includes(section);
           </section>
         )}
 
+        {section === 'relay' && (
+          <>
+            {/* the account's tier and what it allows (client/console.ts fills in the numbers) */}
+            <div class="tiles">
+              <div class="tile tile--still">
+                <span class="tile__label mono">{c.relay.plan}</span>
+                <span class="tile__value" data-tile="relay-tier"></span>
+                <span class="tile__hint">{c.relay.planHint}</span>
+              </div>
+              <div class="tile tile--still">
+                <span class="tile__label mono">{c.relay.computers}</span>
+                <span class="tile__value" data-tile="relay-hosts"></span>
+                <span class="tile__hint">{c.relay.computersHint}</span>
+              </div>
+              <div class="tile tile--still">
+                <span class="tile__label mono">{c.relay.each}</span>
+                <span class="tile__value" data-tile="relay-devices"></span>
+                <span class="tile__hint" data-tile="relay-conns"></span>
+              </div>
+            </div>
+            <section class="panel" aria-labelledby="console-relay-hosts">
+              <h2 class="panel__title" id="console-relay-hosts">{c.relay.list}</h2>
+              <ul class="rows" data-list="relay"></ul>
+            </section>
+            <p class="console__note">{c.relay.note}</p>
+          </>
+        )}
+
         {isPlanned && (
           <section class="panel" aria-label={here.title}>
             <ul class="points">
-              {c.points[section as 'backups' | 'relay'].map((point) => <li>{point}</li>)}
+              {c.points[section as 'backups'].map((point) => <li>{point}</li>)}
             </ul>
           </section>
         )}

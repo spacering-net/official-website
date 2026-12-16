@@ -1037,6 +1037,12 @@ html:not(.has-account) .console[data-state='loading'] .console__main > :not(.con
   box-shadow: 0 0 24px rgb(var(--bead-rgb) / 0.08);
 }
 
+/* a tile that only tells (the relay's plan): it does not light up as a link does */
+.tile--still:hover {
+  border-color: var(--hairline);
+  box-shadow: none;
+}
+
 .tile__label {
   color: var(--graphite);
 }

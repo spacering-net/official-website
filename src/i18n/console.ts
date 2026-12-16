@@ -10,7 +10,7 @@ export type ConsoleSection = 'overview' | 'clients' | 'security' | 'activity' | 
 
 /** The sections in the side's order: the account's own, then what is planned. */
 export const CONSOLE_SECTIONS: ConsoleSection[] = ['overview', 'clients', 'security', 'activity', 'card', 'backups', 'relay'];
-export const PLANNED_SECTIONS: ConsoleSection[] = ['backups', 'relay'];
+export const PLANNED_SECTIONS: ConsoleSection[] = ['backups'];
 
 /** Where a section lives, under a language's path: overview at console/, the others at console/<section>/. */
 export const sectionPath = (section: ConsoleSection) => (section === 'overview' ? 'console/' : `console/${section}/`);
@@ -86,8 +86,28 @@ export interface ConsoleDict {
     empty: string;
     note: string;
   };
+  /** the computers on SpaceRing's relay, and what the account's tier allows ({n}, {max}, {rate}: numbers the page fills in) */
+  relay: {
+    plan: string;
+    tiers: { free: string; paid: string };
+    planHint: string;
+    computers: string;
+    computersValue: string;
+    computersHint: string;
+    each: string;
+    eachValue: string;
+    eachHint: string;
+    unlimited: string;
+    list: string;
+    empty: string;
+    added: string;
+    lastToken: string;
+    neverToken: string;
+    remove: string;
+    note: string;
+  };
   /** what the planned sections will hold */
-  points: Record<'backups' | 'relay', string[]>;
+  points: Record<'backups', string[]>;
   device: { unknown: string; on: string };
 }
 
@@ -114,7 +134,7 @@ const en: ConsoleDict = {
     relay: {
       name: 'Relay',
       title: 'Relay',
-      lede: 'Reach the Codeg on your desktop from your phone or any browser, through an encrypted relay, with no ports to open.',
+      lede: 'Your computers whose Codeg you reach from your phone or any browser through SpaceRing’s relay, with no ports to open. End to end encrypted: the relay passes on what it cannot read.',
     },
   },
   signOut: 'Sign out',
@@ -160,7 +180,7 @@ const en: ConsoleDict = {
     used: 'Last used {time}',
     status: { active: 'Active', expired: 'Expired', revoked: 'Disconnected', disabled: 'Service disabled' },
     disconnect: 'Disconnect',
-    scope: 'A connection can read your name, picture and ring number, and nothing else. It ends by itself after 30 days without use.',
+    scope: 'A connection can read your name, picture and ring number; Codeg’s can also add your computers to SpaceRing’s relay. Nothing else. It ends by itself after 30 days without use.',
     web: 'A Codeg Web service is run by whoever operates it, and they receive the same information.',
   },
   security: {
@@ -199,15 +219,36 @@ const en: ConsoleDict = {
       'profile.name_changed': 'Name changed',
       'profile.avatar_changed': 'Picture changed',
       'profile.avatar_removed': 'Picture removed',
+      'relay.host_registered': 'Computer added to the relay',
+      'relay.host_restored': 'Computer back on the relay',
+      'relay.host_removed': 'Computer removed from the relay',
     },
     other: 'Account event',
     thisNetwork: 'This network',
     empty: 'Nothing recorded yet.',
     note: 'Kept for 12 months. Network addresses are kept only as a keyed hash: the log can tell that two events came from the same network, not where that was.',
   },
+  relay: {
+    plan: 'Plan',
+    tiers: { free: 'Free', paid: 'Paid' },
+    planHint: 'What your computers may use on the relay',
+    computers: 'Your computers',
+    computersValue: '{n} of {max}',
+    computersHint: 'Turn on SpaceRing’s relay in Codeg to add one',
+    each: 'Per computer',
+    eachValue: '{max} devices',
+    eachHint: '{n} at once · {rate}',
+    unlimited: 'no speed limit',
+    list: 'Your computers',
+    empty: 'No computers yet. Turn on SpaceRing’s relay in Codeg’s remote access settings, and the computer appears here.',
+    added: 'Added {date}',
+    lastToken: 'Last connected to the relay {time}',
+    neverToken: 'Not connected to the relay yet',
+    remove: 'Remove',
+    note: 'Removing a computer also signs its Codeg out of SpaceRing; it can use the relay again only after signing in anew. A relay session already open ends within six hours. SpaceRing never learns which phones or browsers reach your computers: Codeg keeps that list itself.',
+  },
   points: {
     backups: ['Encrypted before upload: only ciphertext reaches SpaceRing.', 'Snapshots by device, with their size and time.', 'Restore from Codeg, delete from here.'],
-    relay: ['End-to-end encrypted: the relay passes on what it cannot read.', 'Your devices, and whether each is online.', 'Turn any device off from here.'],
   },
   device: { unknown: 'Unknown device', on: '{browser} on {os}' },
 };
@@ -235,7 +276,7 @@ const zh: ConsoleDict = {
     relay: {
       name: 'Relay',
       title: 'Relay',
-      lede: '通过加密中继，从手机或任意浏览器访问你桌面上的 Codeg，无需开放端口。',
+      lede: '通过 SpaceRing 中继，从手机或任意浏览器访问这些电脑上的 Codeg，无需开放端口。端到端加密：中继只转发它读不了的内容。',
     },
   },
   signOut: '退出登录',
@@ -281,7 +322,7 @@ const zh: ConsoleDict = {
     used: '最近使用：{time}',
     status: { active: '使用中', expired: '已过期', revoked: '已断开', disabled: '服务已停用' },
     disconnect: '断开',
-    scope: '连接只能读取你的名字、头像和戒指编号，不能读取其他信息；连续 30 天未使用会自动结束。',
+    scope: '连接只能读取你的名字、头像和戒指编号，Codeg 的连接还可以把你的电脑加入 SpaceRing 中继，不能做其他事；连续 30 天未使用会自动结束。',
     web: 'Codeg Web 服务由其运营者运行，运营者会收到同样的信息。',
   },
   security: {
@@ -320,15 +361,36 @@ const zh: ConsoleDict = {
       'profile.name_changed': '修改了名字',
       'profile.avatar_changed': '更换了头像',
       'profile.avatar_removed': '移除了头像',
+      'relay.host_registered': '电脑加入了中继',
+      'relay.host_restored': '电脑重新加入了中继',
+      'relay.host_removed': '从中继移除了电脑',
     },
     other: '账号事件',
     thisNetwork: '当前网络',
     empty: '暂无记录。',
     note: '保留 12 个月。网络地址只以密钥哈希保存：日志能看出两次事件来自同一网络，但看不出在哪里。',
   },
+  relay: {
+    plan: '方案',
+    tiers: { free: '免费', paid: '付费' },
+    planHint: '你的电脑在中继上可以使用的额度',
+    computers: '你的电脑',
+    computersValue: '{n} / {max}',
+    computersHint: '在 Codeg 里开启 SpaceRing 中继即可加入',
+    each: '每台电脑',
+    eachValue: '{max} 台设备',
+    eachHint: '同时 {n} 个连接 · {rate}',
+    unlimited: '不限速',
+    list: '你的电脑',
+    empty: '暂无电脑。在 Codeg 的远程访问设置里开启 SpaceRing 中继，这台电脑就会出现在这里。',
+    added: '加入于 {date}',
+    lastToken: '最近连接中继：{time}',
+    neverToken: '尚未连接中继',
+    remove: '移除',
+    note: '移除电脑时，它上面的 Codeg 也会退出 SpaceRing，重新登录后才能再使用中继；已经打开的中继会话最迟 6 小时后结束。SpaceRing 不知道哪些手机或浏览器访问了你的电脑：这份名单只保存在 Codeg 里。',
+  },
   points: {
     backups: ['上传前加密：到达 SpaceRing 的只有密文。', '按设备生成快照，标明大小和时间。', '在 Codeg 里恢复，在这里删除。'],
-    relay: ['端到端加密：中继只转发它读不了的内容。', '你的设备，以及每台是否在线。', '在这里停用任何一台设备。'],
   },
   device: { unknown: '未知设备', on: '{os} 上的 {browser}' },
 };
