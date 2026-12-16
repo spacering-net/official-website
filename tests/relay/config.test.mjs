@@ -249,21 +249,21 @@ test('regions: loopback http only when the site itself runs on this machine', ()
   );
 });
 
-test('regions: the default in .dev.vars.example passes, and matches the one deployed first', () => {
+test('regions: the default in .dev.vars.example passes, and matches the one deployed', () => {
   const line = readFileSync(new URL('../../.dev.vars.example', import.meta.url), 'utf8').split('\n').find((l) => l.startsWith('RELAY_REGIONS='));
   assert.ok(line);
   const config = prod(line.slice('RELAY_REGIONS='.length));
   assert.deepEqual(config, {
     v: 1,
-    rev: 1,
+    rev: 2,
     regions: [
       {
-        id: 'jp',
-        name: 'Japan',
-        names: { 'zh-CN': '日本', 'zh-TW': '日本', ja: '日本', ko: '일본' },
+        id: 'kr',
+        name: 'South Korea',
+        names: { 'zh-CN': '韩国', 'zh-TW': '韓國', ja: '韓国', ko: '한국' },
         api: 'https://spacering.net',
-        shellDomain: 'jp.relay.spacering.net',
-        nodes: [{ id: 'jp-1', url: 'https://jp-1.relay.spacering.net' }],
+        shellDomain: 'kr.relay.spacering.net',
+        nodes: [{ id: 'kr-1', url: 'https://kr-1.relay.spacering.net' }],
       },
     ],
   });
