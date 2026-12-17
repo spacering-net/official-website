@@ -130,7 +130,7 @@ drop the leaked one, upload once. What happens then:
 - `RELAY_TIERS` (var): what each tier allows, `{ "free": {…}, "paid": {…} }`
   with `hosts` (computers per account), `devices` and `conns` (per computer:
   paired devices, concurrent connections) and `bps` (per computer, 0: no
-  limit). Missing numbers take the built-in defaults (free 2/4/4/2 MiB/s,
+  limit). Missing numbers take the built-in defaults (free 3/5/5/2 MiB/s,
   paid 10/16/16/unlimited). A lower limit applies to new tokens: within six
   hours everywhere.
 - An account's tier: free unless `relay_plans` says otherwise. There is no

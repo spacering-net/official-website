@@ -202,7 +202,7 @@
     // concurrent connections and bytes a second (0: no limit). An account is
     // free unless relay_plans says otherwise (scripts/relay-plan.mjs).
     "RELAY_TIERS": {
-      "free": { "hosts": 2, "devices": 4, "conns": 4, "bps": 2097152 },
+      "free": { "hosts": 3, "devices": 5, "conns": 5, "bps": 2097152 },
       "paid": { "hosts": 10, "devices": 16, "conns": 16, "bps": 0 }
     }
   },

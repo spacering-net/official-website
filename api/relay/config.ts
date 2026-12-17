@@ -16,7 +16,7 @@ export interface Limits {
 }
 
 export const DEFAULT_TIERS: Record<Tier, Limits> = {
-  free: { hosts: 2, devices: 4, conns: 4, bps: 2 * 1024 * 1024 },
+  free: { hosts: 3, devices: 5, conns: 5, bps: 2 * 1024 * 1024 },
   paid: { hosts: 10, devices: 16, conns: 16, bps: 0 },
 };
 
