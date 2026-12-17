@@ -450,7 +450,7 @@ const zh: Dict = {
   meta: {
     title: 'SpaceRing 网络空间戒指 — 把数字世界，收进空间戒指',
     description:
-      'SpaceRing 网络空间戒指：通过网络，把数据、设备、身份，以及替你做事的 AI 与它的能力连进同一枚戒指，随身携带，统一管理。Harness 综合市场已经上线，空间、个人助手、Relay 与 Signet 正在规划中。',
+      'SpaceRing 网络空间戒指：通过网络，把数据、设备、身份，以及替你做事的 AI 与它的能力连进同一枚戒指，随身携带，统一管理。Harness 综合市场已经上线，空间、个人助手、中继与 Signet 正在规划中。',
   },
   nav: {
     label: '主导航',
@@ -526,7 +526,7 @@ const zh: Dict = {
   },
   loader: '正在校准轨道',
   scramble: '网络空间戒指星环轨道节点投射光束',
-  dial: ['戒指', '空间', '助手', 'Harness', 'Relay', 'Signet', 'Codeg', '开源'],
+  dial: ['戒指', '空间', '助手', 'Harness', '中继', 'Signet', 'Codeg', '开源'],
   assistantName: '小星',
   space: {
     tag: '个人资产',
@@ -595,7 +595,7 @@ const zh: Dict = {
   },
   relay: {
     tag: '网络',
-    title: 'Relay',
+    title: '中继',
     kicker: '远在万里，近在指间。',
     body: '把电脑、手机、家里的服务器和云盘连成一张私有网络。文件和运行中的会话留在原处，也能随时访问；全程端到端加密，无需开放端口。助手需要时，还可以借用你指定的一台机器。',
     holo: {
@@ -676,7 +676,7 @@ const zh: Dict = {
       { key: 'space', name: '空间', desc: '加密存放文件、笔记与记忆', status: 'planned' },
       { key: 'assistant', name: '个人助手', desc: '全天候在线，你不在时也在工作', status: 'planned' },
       { key: 'harness', name: 'Harness', desc: '技能 · MCP · 提示词 · 助手 · 连接器', status: 'live' },
-      { key: 'relay', name: 'Relay', desc: '所有设备连成一张私有网络', status: 'planned' },
+      { key: 'relay', name: '中继', desc: '所有设备连成一张私有网络', status: 'planned' },
       { key: 'signet', name: 'Signet', desc: '身份、密钥与授权', status: 'planned' },
       { key: 'codeg', name: 'Codeg', desc: '开源的多智能体编程工作台', status: 'live' },
     ],
