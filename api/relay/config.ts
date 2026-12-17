@@ -72,18 +72,29 @@ export interface RegionsConfig {
   regions: Region[];
 }
 
-/** Which hosts a configuration may name. */
+/**
+ * Which hosts a configuration may name. Relay hosts (what browsers load pages
+ * from and Codeg sends relay tokens to) and SpaceRing's API hosts sit under
+ * different suffixes, so no relay page is ever same-site with spacering.net.
+ */
 export interface RegionRules {
-  /** Every node, region api and shellDomain host ends with it (leading dot: subdomains only). */
-  suffix: string;
-  /** The one api origin outside the suffix. */
+  /** Every node and shellDomain host ends with it (leading dot: subdomains only). */
+  relaySuffix: string;
+  /** Every region api host other than mainApi ends with it (leading dot: subdomains only). */
+  apiSuffix: string;
+  /** The one api origin outside the api suffix. */
   mainApi: string;
   /** Local development: a node or api may be a plain http origin on this machine, port included. */
   allowLoopbackHttp: boolean;
 }
 
 /** The rules Codeg applies to what it fetches; a configuration they refuse would be dropped there as a whole. */
-export const PRODUCTION_RULES: RegionRules = { suffix: '.spacering.net', mainApi: 'https://spacering.net', allowLoopbackHttp: false };
+export const PRODUCTION_RULES: RegionRules = {
+  relaySuffix: '.relay.codeg.app',
+  apiSuffix: '.spacering.net',
+  mainApi: 'https://spacering.net',
+  allowLoopbackHttp: false,
+};
 
 export const REGIONS_MAX = 16;
 export const REGION_NODES_MAX = 32;
@@ -160,7 +171,7 @@ export function regions(raw: unknown, rules: RegionRules): RegionsConfig {
   if (!Array.isArray(list) || list.length < 1 || list.length > REGIONS_MAX) return fail(`not 1–${REGIONS_MAX} regions`);
 
   const loopback = (url: URL) => rules.allowLoopbackHttp && url.protocol === 'http:' && LOOPBACK.includes(url.hostname);
-  const remote = (url: URL) => url.protocol === 'https:' && url.port === '' && hostname(url.hostname) && under(url.hostname, rules.suffix);
+  const remote = (url: URL, suffix: string) => url.protocol === 'https:' && url.port === '' && hostname(url.hostname) && under(url.hostname, suffix);
 
   const ids = new Set<string>();
   const urls = new Set<string>();
@@ -190,9 +201,11 @@ export function regions(raw: unknown, rules: RegionRules): RegionsConfig {
       names = Object.fromEntries(entries) as Record<string, string>;
     }
     const api = origin(item.api);
-    if (!api || !(item.api === rules.mainApi || loopback(api) || remote(api))) return fail(`region ${id}: api is not ${rules.mainApi} or an https origin under ${rules.suffix}`);
+    if (!api || !(item.api === rules.mainApi || loopback(api) || remote(api, rules.apiSuffix))) {
+      return fail(`region ${id}: api is not ${rules.mainApi} or an https origin under ${rules.apiSuffix}`);
+    }
     const shellDomain = item.shellDomain;
-    if (!hostname(shellDomain) || !under(shellDomain, rules.suffix)) return fail(`region ${id}: shellDomain is not a lowercase host under ${rules.suffix}`);
+    if (!hostname(shellDomain) || !under(shellDomain, rules.relaySuffix)) return fail(`region ${id}: shellDomain is not a lowercase host under ${rules.relaySuffix}`);
     if (shellDomains.includes(shellDomain)) return fail(`shellDomain ${shellDomain} is used twice`);
     shellDomains.push(shellDomain);
     if (item.retired !== undefined && typeof item.retired !== 'boolean') return fail(`region ${id}: retired is not true or false`);
@@ -205,7 +218,7 @@ export function regions(raw: unknown, rules: RegionRules): RegionsConfig {
       if (!record(entry)) return fail(`region ${id}: a node is not an object`);
       const nodeId = uniqueId(entry.id);
       const url = origin(entry.url);
-      if (!url || !(loopback(url) || remote(url))) return fail(`node ${nodeId}: url is not an https origin under ${rules.suffix}`);
+      if (!url || !(loopback(url) || remote(url, rules.relaySuffix))) return fail(`node ${nodeId}: url is not an https origin under ${rules.relaySuffix}`);
       if (urls.has(url.origin)) return fail(`node ${nodeId}: url is used twice`);
       urls.add(url.origin);
       if (!loopback(url)) nodeHosts.push(url.hostname);

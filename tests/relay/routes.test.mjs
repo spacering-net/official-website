@@ -29,8 +29,8 @@ const REGIONS = {
       name: 'Japan',
       names: { 'zh-CN': '日本', 'zh-TW': '日本', ja: '日本', ko: '일본' },
       api: 'https://spacering.net',
-      shellDomain: 'jp.relay.spacering.net',
-      nodes: [{ id: 'jp-1', url: 'https://jp-1.relay.spacering.net' }],
+      shellDomain: 'jp.relay.codeg.app',
+      nodes: [{ id: 'jp-1', url: 'https://jp-1.relay.codeg.app' }],
     },
   ],
 };

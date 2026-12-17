@@ -18,5 +18,5 @@ RELAY_SIGNING_KEYS=
 # Optional: the relay regions (JSON text on one line; wrangler.jsonc holds the same
 # default). With SITE_URL on this machine a node or api may also be a loopback http
 # origin, e.g. a relay on port 7443:
-# RELAY_REGIONS={"v":1,"rev":1,"regions":[{"id":"local","name":"Local","api":"http://localhost:4321","shellDomain":"local.relay.spacering.net","nodes":[{"id":"local-1","url":"http://127.0.0.1:7443"}]}]}
-RELAY_REGIONS={"v":1,"rev":2,"regions":[{"id":"kr","name":"South Korea","names":{"zh-CN":"韩国","zh-TW":"韓國","ja":"韓国","ko":"한국"},"api":"https://spacering.net","shellDomain":"kr.relay.spacering.net","nodes":[{"id":"kr-1","url":"https://kr-1.relay.spacering.net"}]}]}
+# RELAY_REGIONS={"v":1,"rev":1,"regions":[{"id":"local","name":"Local","api":"http://localhost:4321","shellDomain":"local.relay.codeg.app","nodes":[{"id":"local-1","url":"http://127.0.0.1:7443"}]}]}
+RELAY_REGIONS={"v":1,"rev":2,"regions":[{"id":"kr","name":"South Korea","names":{"zh-CN":"韩国","zh-TW":"韓國","ja":"韓国","ko":"한국"},"api":"https://spacering.net","shellDomain":"kr.relay.codeg.app","nodes":[{"id":"kr-1","url":"https://kr-1.relay.codeg.app"}]}]}

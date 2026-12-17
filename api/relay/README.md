@@ -4,9 +4,15 @@ SpaceRing's side of Codeg's relay (Codeg's `docs/relay-protocol.md`, section 8):
 it registers the computers whose Codeg uses SpaceRing's relay, signs the
 tokens the relay admits them with, publishes the keys that check those
 tokens, and publishes the regions and their relay nodes. Each node
-(`jp-1.relay.spacering.net` …) is Codeg's `codeg-relay` program on its own
+(`jp-1.relay.codeg.app` …) is Codeg's `codeg-relay` program on its own
 machine (Codeg's `docs/relay-hosting.md`). SpaceRing never learns which
 phones or browsers reach a computer.
+
+Relay nodes and the computers' pages (`<hostId>.jp.relay.codeg.app`) live
+under `relay.codeg.app`, a domain apart from `spacering.net`, so a page a
+relay serves is never same-site with this site: it cannot set cookies for
+it or ride on its sign-in. Only the API origins (`spacering.net` and a
+region's `<region>.spacering.net`) stay here.
 
 ## First deployment
 
@@ -56,9 +62,19 @@ at most once a minute); a token lives six hours.
    `… drop --file … --kid <retiring kid>` and upload.
 
 If a private key may have leaked, skip the waiting: add and promote a new key,
-drop the leaked one, upload once. Tokens it signed stop working as soon as the
-relays refetch (an unknown `kid` makes them do so; at most ten minutes for a
-token signed by the leaked key), and every Codeg asks for a new one.
+drop the leaked one, upload once. What happens then:
+
+- New logins: a relay refuses tokens signed by the leaked key once its cached
+  JWKS no longer lists that `kid`, at its next refresh (at most ten minutes;
+  a token naming an unknown `kid` makes it refetch at once, but the leaked
+  `kid` is not unknown to it until then).
+- Sessions already open: a relay checks a token only when a computer logs
+  in, so a session is not ended by the key leaving the JWKS by itself.
+  Relays from 0.1.2 on close the sessions that logged in with a `kid` their
+  refreshed JWKS no longer lists, at that same refresh. With an older relay,
+  restart every node once the JWKS has changed.
+- Either way the computers reconnect, ask for a new token, and get one
+  signed by the new key.
 
 ## Settings
 
@@ -69,8 +85,8 @@ token signed by the leaked key), and every Codeg asks for a new one.
   ```json
   { "v": 1, "rev": 1, "regions": [{
       "id": "jp", "name": "Japan", "names": { "zh-CN": "日本", "ja": "日本" },
-      "api": "https://spacering.net", "shellDomain": "jp.relay.spacering.net",
-      "nodes": [{ "id": "jp-1", "url": "https://jp-1.relay.spacering.net", "weight": 1 }],
+      "api": "https://spacering.net", "shellDomain": "jp.relay.codeg.app",
+      "nodes": [{ "id": "jp-1", "url": "https://jp-1.relay.codeg.app", "weight": 1 }],
       "retired": false }] }
   ```
 
@@ -93,13 +109,14 @@ token signed by the leaked key), and every Codeg asks for a new one.
     characters (a host ID's shape), and are all different, regions and
     nodes together.
   - A node `url` is an `https://` origin (no port, path or user info) whose
-    host ends with `.spacering.net`; no two nodes share one.
+    host ends with `.relay.codeg.app`; no two nodes share one.
   - `api` is `https://spacering.net` or an `https://` origin whose host ends
-    with `.spacering.net`.
-  - `shellDomain` is a lowercase host ending with `.spacering.net`, different
-    for each region; no node host is a `shellDomain` or lies under one.
+    with `.spacering.net` (never a relay host).
+  - `shellDomain` is a lowercase host ending with `.relay.codeg.app`,
+    different for each region; no node host is a `shellDomain` or lies
+    under one.
   - Every `shellDomain` less its first label is the same parent
-    (`relay.spacering.net`), and every node host lies under it.
+    (`relay.codeg.app`), and every node host lies under it.
   - `name` and each `names` entry are non-empty text; `retired` is a boolean.
 
   With `SITE_URL` on this machine (`wrangler dev`), a node or `api` may also

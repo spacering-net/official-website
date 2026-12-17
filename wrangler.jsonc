@@ -131,7 +131,7 @@
     // every change. The signing keys are the secret RELAY_SIGNING_KEYS.
     "RELAY_REGIONS": {
       "v": 1,
-      "rev": 3,
+      "rev": 4,
       "regions": [
         {
           "id": "kr",
@@ -148,8 +148,8 @@
             "ar": "كوريا الجنوبية (سول)"
           },
           "api": "https://spacering.net",
-          "shellDomain": "kr.relay.spacering.net",
-          "nodes": [{ "id": "kr-1", "url": "https://kr-1.relay.spacering.net" }]
+          "shellDomain": "kr.relay.codeg.app",
+          "nodes": [{ "id": "kr-1", "url": "https://kr-1.relay.codeg.app" }]
         },
         {
           "id": "jp",
@@ -166,8 +166,8 @@
             "ar": "اليابان (طوكيو)"
           },
           "api": "https://spacering.net",
-          "shellDomain": "jp.relay.spacering.net",
-          "nodes": [{ "id": "jp-1", "url": "https://jp-1.relay.spacering.net" }]
+          "shellDomain": "jp.relay.codeg.app",
+          "nodes": [{ "id": "jp-1", "url": "https://jp-1.relay.codeg.app" }]
         },
         {
           "id": "us",
@@ -184,8 +184,8 @@
             "ar": "الولايات المتحدة (دالاس)"
           },
           "api": "https://spacering.net",
-          "shellDomain": "us.relay.spacering.net",
-          "nodes": [{ "id": "us-1", "url": "https://us-1.relay.spacering.net" }]
+          "shellDomain": "us.relay.codeg.app",
+          "nodes": [{ "id": "us-1", "url": "https://us-1.relay.codeg.app" }]
         }
       ]
     },
