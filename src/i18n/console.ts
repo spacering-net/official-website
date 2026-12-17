@@ -274,8 +274,8 @@ const zh: ConsoleDict = {
       lede: 'Codeg 的设置、智能体配置和会话记录，在设备上加密后才离开它，可在任何登录了 SRN 的设备上恢复。',
     },
     relay: {
-      name: 'Relay',
-      title: 'Relay',
+      name: '中继',
+      title: '中继',
       lede: '通过 SpaceRing 中继，从手机或任意浏览器访问这些电脑上的 Codeg，无需开放端口。端到端加密：中继只转发它读不了的内容。',
     },
   },

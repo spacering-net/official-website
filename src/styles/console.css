@@ -401,7 +401,6 @@ html:not(.has-account) .console[data-state='loading'] .console__main > :not(.con
 }
 
 .console__head {
-  max-width: 46rem;
   margin-bottom: var(--s-6);
 }
 
@@ -428,7 +427,6 @@ html:not(.has-account) .console[data-state='loading'] .console__main > :not(.con
 
 .console__lede {
   margin-top: var(--s-3);
-  max-width: 42rem;
   font-size: 15.5px;
   color: var(--corona-64);
 }
