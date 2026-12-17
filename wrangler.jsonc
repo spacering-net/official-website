@@ -149,7 +149,10 @@
           },
           "api": "https://spacering.net",
           "shellDomain": "kr.relay.codeg.app",
-          "nodes": [{ "id": "kr-1", "url": "https://kr-1.relay.codeg.app" }]
+          "nodes": [
+            { "id": "kr-1", "url": "https://kr-1.relay.codeg.app" },
+            { "id": "kr-2", "url": "https://kr-2.relay.codeg.app" }
+          ]
         },
         {
           "id": "jp",
@@ -167,7 +170,10 @@
           },
           "api": "https://spacering.net",
           "shellDomain": "jp.relay.codeg.app",
-          "nodes": [{ "id": "jp-1", "url": "https://jp-1.relay.codeg.app" }]
+          "nodes": [
+            { "id": "jp-1", "url": "https://jp-1.relay.codeg.app" },
+            { "id": "jp-2", "url": "https://jp-2.relay.codeg.app" }
+          ]
         },
         {
           "id": "us",
@@ -185,7 +191,10 @@
           },
           "api": "https://spacering.net",
           "shellDomain": "us.relay.codeg.app",
-          "nodes": [{ "id": "us-1", "url": "https://us-1.relay.codeg.app" }]
+          "nodes": [
+            { "id": "us-1", "url": "https://us-1.relay.codeg.app" },
+            { "id": "us-2", "url": "https://us-2.relay.codeg.app" }
+          ]
         }
       ]
     },
