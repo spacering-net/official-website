@@ -131,15 +131,61 @@
     // every change. The signing keys are the secret RELAY_SIGNING_KEYS.
     "RELAY_REGIONS": {
       "v": 1,
-      "rev": 2,
+      "rev": 3,
       "regions": [
         {
           "id": "kr",
-          "name": "South Korea",
-          "names": { "zh-CN": "韩国", "zh-TW": "韓國", "ja": "韓国", "ko": "한국" },
+          "name": "South Korea (Seoul)",
+          "names": {
+            "zh-CN": "韩国（首尔）",
+            "zh-TW": "韓國（首爾）",
+            "ja": "韓国（ソウル）",
+            "ko": "한국 (서울)",
+            "es": "Corea del Sur (Seúl)",
+            "de": "Südkorea (Seoul)",
+            "fr": "Corée du Sud (Séoul)",
+            "pt": "Coreia do Sul (Seul)",
+            "ar": "كوريا الجنوبية (سول)"
+          },
           "api": "https://spacering.net",
           "shellDomain": "kr.relay.spacering.net",
           "nodes": [{ "id": "kr-1", "url": "https://kr-1.relay.spacering.net" }]
+        },
+        {
+          "id": "jp",
+          "name": "Japan (Tokyo)",
+          "names": {
+            "zh-CN": "日本（东京）",
+            "zh-TW": "日本（東京）",
+            "ja": "日本（東京）",
+            "ko": "일본 (도쿄)",
+            "es": "Japón (Tokio)",
+            "de": "Japan (Tokio)",
+            "fr": "Japon (Tokyo)",
+            "pt": "Japão (Tóquio)",
+            "ar": "اليابان (طوكيو)"
+          },
+          "api": "https://spacering.net",
+          "shellDomain": "jp.relay.spacering.net",
+          "nodes": [{ "id": "jp-1", "url": "https://jp-1.relay.spacering.net" }]
+        },
+        {
+          "id": "us",
+          "name": "United States (Dallas)",
+          "names": {
+            "zh-CN": "美国（达拉斯）",
+            "zh-TW": "美國（達拉斯）",
+            "ja": "アメリカ（ダラス）",
+            "ko": "미국 (댈러스)",
+            "es": "Estados Unidos (Dallas)",
+            "de": "USA (Dallas)",
+            "fr": "États-Unis (Dallas)",
+            "pt": "Estados Unidos (Dallas)",
+            "ar": "الولايات المتحدة (دالاس)"
+          },
+          "api": "https://spacering.net",
+          "shellDomain": "us.relay.spacering.net",
+          "nodes": [{ "id": "us-1", "url": "https://us-1.relay.spacering.net" }]
         }
       ]
     },
