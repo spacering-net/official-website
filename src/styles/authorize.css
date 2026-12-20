@@ -138,12 +138,12 @@ html:lang(zh-CN) .authz__title {
   overflow-wrap: anywhere;
 }
 
-/* a Codeg server's name for itself, as it sent it: kept to its lines */
-[data-device-name] {
+/* a Codeg server's or phone's name for itself, as it sent it: kept to its lines */
+:is([data-device-name], [data-mobile-device]) {
   overflow-wrap: anywhere;
 }
 
-/* a Codeg server's request: confirm only a sign-in started just now */
+/* a Codeg server's or the mobile app's request: confirm only a sign-in started just now */
 .authz__warn {
   max-width: 26em;
   margin-top: var(--s-4);

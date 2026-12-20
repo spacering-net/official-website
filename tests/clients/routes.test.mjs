@@ -338,4 +338,14 @@ test('real D1: batch rollback, no-op, concurrent decisions, one-time code claim 
   // presented again: the one connection it issued is revoked.
   assert.notEqual((await realDB.prepare('SELECT revoked_at FROM client_sessions').first()).revoked_at, null);
   assert.ok(decisionUrl.searchParams.has('code') || decisionUrl.searchParams.has('error'));
+  // The mobile app's sign-in, and the rule keeping relay:pair to its grant, hold on real D1 too.
+  const mobile = await t.make({ client_id: 'codeg-mobile', redirect_uri: 'https://codeg.app/srn/callback', scope: 'profile:read relay:pair', platform: 'ios', device_name: 'Phone' });
+  assert.equal(mobile.response.status, 200);
+  const mobileRes = await t.decide(mobile);
+  const mobileUrl = new URL((await mobileRes.json()).callback_url);
+  const mobileToken = await t.exchange(mobile, new URLSearchParams(mobileUrl.hash.slice(1)).get('code'));
+  assert.equal(mobileToken.status, 200);
+  assert.equal((await mobileToken.json()).scope, 'profile:read relay:pair');
+  await assert.rejects(realDB.prepare(`INSERT INTO client_sessions (id,user_id,client_id,grant_kind,scope,installation_id,platform,token_hash,source_request_id,created_at,last_used_at,renewed_at,expires_at)
+    VALUES ('m1',?,'codeg-mobile','srn-mobile-code-v1','profile:read relay:host','i','ios','tm','qm','a','b','c','d')`).bind(ID).run());
 });

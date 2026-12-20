@@ -19,7 +19,7 @@ interface AccountData {
 interface Client {
   id: string;
   client_name: string;
-  client_type: 'desktop' | 'web' | 'server';
+  client_type: 'desktop' | 'web' | 'server' | 'mobile';
   client_origin: string | null;
   device_name: string | null;
   platform: string;
@@ -379,7 +379,7 @@ function start(root: HTMLElement) {
     const row = h(
       'li',
       { class: `row${live ? '' : ' row--off'}` },
-      icon(item.client_type === 'desktop' ? 'desktop' : 'web'),
+      icon(item.client_type === 'desktop' ? 'desktop' : item.client_type === 'mobile' ? 'phone' : 'web'),
       h('span', { class: 'row__main' }, h('span', { class: 'row__title' }, title), details(meta)),
       h('span', { class: `status${item.status === 'active' ? ' status--on' : ''}` }, c.clients.status[item.status]),
     );

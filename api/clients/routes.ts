@@ -7,7 +7,7 @@ import { relayRoutes } from '../relay/routes';
 import { grantMatches, registrationActive, useConnection } from './connection';
 // the console counts and lists connections by the same rule
 export { registrationActive } from './connection';
-import { allowed, challenge, type ClientType, DESKTOP_ID, displayText, grantFor, hash, limited, NOW, objectBody, opaque, randomValue, redirectAllowed, SCOPES, SCOPES_SQL, SERVER_ID, WEB_ID } from './protocol';
+import { allowed, challenge, type ClientType, DESKTOP_ID, displayText, grantFor, hash, limited, MOBILE_ID, NOW, objectBody, opaque, randomValue, redirectAllowed, scopeFits, SCOPES, SCOPES_SQL, SERVER_ID, WEB_ID } from './protocol';
 
 type C = Context<{ Bindings: Env }>;
 interface Registration {
@@ -30,11 +30,11 @@ const uuid = (value: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-
 /**
  * Codeg's relay calls, which a region's proxy (`<region>.spacering.net`)
  * forwards: there the address is the relay node's, shared by every computer
- * in the region, so they skip the per-address limit. Registration and tokens
- * are limited per account (api/relay/routes.ts); the regions are public and
- * cached.
+ * in the region, so they skip the per-address limit. Registration, tokens,
+ * the mobile app's list and pairing tickets are limited per account
+ * (api/relay/routes.ts); the regions are public and cached.
  */
-const viaRegion = (c: C) => /\/client\/v1\/relay\/(?:hosts|token|regions)$/.test(c.req.path);
+const viaRegion = (c: C) => /\/client\/v1\/relay\/(?:hosts|token|regions|pair-ticket)$/.test(c.req.path);
 const rateError = (c: C) => c.json({ error: 'rate_limited' }, 429, { 'Retry-After': '60' });
 const tokenFrom = (c: C) => /^Bearer ([A-Za-z0-9_-]{43})$/.exec(c.req.header('authorization') ?? '')?.[1];
 const profile = (row: ProfileRow, origin: string) => ({
@@ -46,15 +46,16 @@ const registrationValid = `${registrationActive} AND r.revision = q.registration
   AND r.redirect_uri = q.registration_redirect_uri AND q.scope IN ${SCOPES_SQL} AND ${grantMatches('q')}`;
 
 /**
- * The registered client, or null. Public desktop and server clients send no
- * credentials and confidential Web clients always do, so neither can pass
- * for the other; desktop and server are told apart by their IDs.
+ * The registered client, or null. Public desktop, server and mobile clients
+ * send no credentials and confidential Web clients always do, so neither can
+ * pass for the other; the public kinds are told apart by their IDs.
  */
 async function client(c: C, clientId: unknown): Promise<Registration | null> {
   if (typeof clientId !== 'string') return null;
-  const type: ClientType | null = DESKTOP_ID.test(clientId) ? 'desktop' : WEB_ID.test(clientId) ? 'web' : SERVER_ID.test(clientId) ? 'server' : null;
+  const type: ClientType | null = DESKTOP_ID.test(clientId) ? 'desktop' : WEB_ID.test(clientId) ? 'web' : SERVER_ID.test(clientId) ? 'server'
+    : MOBILE_ID.test(clientId) ? 'mobile' : null;
   const auth = c.req.header('authorization');
-  // desktop and server clients are public: no credentials, ever
+  // desktop, server and mobile clients are public: no credentials, ever
   if (!type || (type !== 'web') === !!auth) return null;
   const row = await c.env.DB.prepare(`SELECT r.* FROM client_registrations r WHERE r.client_id = ?1 AND r.client_type = ?2 AND ${registrationActive}`)
     .bind(clientId, type).first<Registration>();
@@ -110,9 +111,10 @@ export function clientRoutes(session: (c: C) => Promise<SessionUser | null>) {
     const reg = await client(c, b.client_id);
     if (!reg) return c.json({ error: 'invalid_client' }, 401);
     if (!(await clientStep(c, 'create', reg))) return rateError(c);
-    if (!redirectAllowed(reg, b.redirect_uri)) return c.json({ error: 'invalid_request' }, 400);
-    // the authorization page names a server instance by what it calls itself
-    if (reg.client_type === 'server' && b.device_name === undefined) return c.json({ error: 'invalid_request' }, 400);
+    if (!redirectAllowed(reg, b.redirect_uri) || !scopeFits(reg.client_type, b.scope)) return c.json({ error: 'invalid_request' }, 400);
+    // the authorization page names a server instance, and the phone asking
+    // to reach the account's computers, by what they call themselves
+    if ((reg.client_type === 'server' || reg.client_type === 'mobile') && b.device_name === undefined) return c.json({ error: 'invalid_request' }, 400);
     const requestId = randomValue();
     const id = uuidv7();
     const result = await c.env.DB.prepare(`INSERT INTO client_login_requests
@@ -144,9 +146,12 @@ export function clientRoutes(session: (c: C) => Promise<SessionUser | null>) {
     if (!row) return c.json({ error: 'request_expired' }, 410);
     // Where approval returns to: a Web instance's registered address, or for
     // a server the instance the request came from, which nothing vouches for:
-    // the page shows it, with the name the instance gave itself.
+    // the page shows it, with the name the instance gave itself. The mobile
+    // app's address is fixed and its own: the page names the app and the
+    // device instead.
     const origin = row.client_type === 'web' ? new URL(row.redirect_uri).origin : row.client_type === 'server' ? new URL(row.request_redirect_uri).origin : null;
-    const presented = { name: row.name, type: row.client_type, origin, ...(row.client_type === 'server' ? { device_name: row.device_name } : {}) };
+    const named = row.client_type === 'server' || row.client_type === 'mobile';
+    const presented = { name: row.name, type: row.client_type, origin, ...(named ? { device_name: row.device_name } : {}) };
     return c.json({ status: row.status, expires_at: row.expires_at, scope: row.scope, client: presented });
   });
 
@@ -178,6 +183,11 @@ export function clientRoutes(session: (c: C) => Promise<SessionUser | null>) {
       // nowhere (the page would otherwise send anyone anywhere), and a code
       // travels in the fragment, out of the instance's logs and Referer.
       if (!code) return c.json({ callback_url: null });
+      callback.hash = answer.toString();
+    } else if (row!.client_type === 'mobile') {
+      // The app's address is fixed, so a refusal goes back too (the app
+      // learns it was denied); both in the fragment, which never reaches
+      // codeg.app's server or its logs.
       callback.hash = answer.toString();
     } else callback.search = answer.toString();
     return c.json({ callback_url: callback.href });

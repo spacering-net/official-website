@@ -1,15 +1,27 @@
 import { hex } from '../ids';
 
-/** What a connection may hold: the profile, and for Codeg also relay hosting (api/relay/). */
+/**
+ * What a connection may hold: the profile; for Codeg also relay hosting
+ * (api/relay/); for the Codeg mobile app the profile and pairing with the
+ * account's relay computers, and nothing else.
+ */
 export const SCOPE = 'profile:read';
 export const RELAY_SCOPE = 'profile:read relay:host';
-export const SCOPES: readonly string[] = [SCOPE, RELAY_SCOPE];
+export const PAIR_SCOPE = 'profile:read relay:pair';
+export const SCOPES: readonly string[] = [SCOPE, RELAY_SCOPE, PAIR_SCOPE];
 /** The same, as a SQL list. */
-export const SCOPES_SQL = `('${SCOPE}', '${RELAY_SCOPE}')`;
+export const SCOPES_SQL = `('${SCOPE}', '${RELAY_SCOPE}', '${PAIR_SCOPE}')`;
 export const NOW = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
-export type ClientType = 'desktop' | 'web' | 'server';
-const GRANTS: Record<ClientType, string> = { desktop: 'srn-desktop-code-v1', web: 'srn-web-code-v1', server: 'srn-server-code-v1' };
+export type ClientType = 'desktop' | 'web' | 'server' | 'mobile';
+const GRANTS: Record<ClientType, string> = { desktop: 'srn-desktop-code-v1', web: 'srn-web-code-v1', server: 'srn-server-code-v1', mobile: 'srn-mobile-code-v1' };
 export const grantFor = (kind: ClientType) => GRANTS[kind];
+/**
+ * Whether a kind of client may ask for a scope. relay:pair lets its holder
+ * ask to connect to every computer on the account, so it is the mobile app's
+ * alone (whose callback only that app receives), and the mobile app hosts
+ * no computer: it gets neither of the others.
+ */
+export const scopeFits = (kind: ClientType, scope: string) => (kind === 'mobile') === (scope === PAIR_SCOPE) && SCOPES.includes(scope);
 export const randomValue = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
 export const hash = async (value: string) => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)));
 export const challenge = async (verifier: string) => {
@@ -23,6 +35,8 @@ export const DESKTOP_ID = /^codeg-desktop(?:-[a-z0-9]{1,24})?$/;
 export const WEB_ID = /^codeg-web-[A-Za-z0-9_-]{16,128}$/;
 /** A codeg-server instance's own account: one public client for every instance. */
 export const SERVER_ID = /^codeg-server$/;
+/** The Codeg mobile app: the release build is `codeg-mobile`, other builds their own public client. */
+export const MOBILE_ID = /^codeg-mobile(?:-[a-z0-9]{1,24})?$/;
 const LOOPBACK = /^http:\/\/127\.0\.0\.1:([1-9][0-9]{3,4})(\/[A-Za-z0-9/_-]{1,64})$/;
 
 /**
@@ -44,11 +58,13 @@ export function serverCallback(uri: unknown, path: string): URL | null {
  * HTTPS address. A desktop client listens on a loopback port it picks for
  * each sign-in (RFC 8252 section 7.3), so only the port may differ from the
  * registered `http://127.0.0.1/<path>`. A server client returns to the
- * instance the sign-in started from: any origin, the registered path.
+ * instance the sign-in started from: any origin, the registered path. The
+ * mobile app returns to the one HTTPS address it has claimed as a universal
+ * / verified app link (the schema fixes it), so no other app can take it.
  */
 export function redirectAllowed(registration: { client_type: string; redirect_uri: string }, uri: unknown): uri is string {
   if (typeof uri !== 'string') return false;
-  if (registration.client_type === 'web') return uri === registration.redirect_uri;
+  if (registration.client_type === 'web' || registration.client_type === 'mobile') return uri === registration.redirect_uri;
   if (registration.client_type === 'server') return !!serverCallback(uri, registration.redirect_uri);
   const match = LOOPBACK.exec(uri);
   if (!match) return false;

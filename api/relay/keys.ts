@@ -72,6 +72,48 @@ export async function registrationSigned(publicKey: Uint8Array, srn: number, hos
   }
 }
 
+/**
+ * Whether `signature` binds a host's Noise static key to its identity: the
+ * host key's Ed25519 signature over UTF-8 "codeg-relay/noise\n" followed by
+ * the raw 32-byte X25519 key (the protocol's section 9.2, the same check a
+ * device makes on the handshake's msg2).
+ */
+export async function noiseBound(publicKey: Uint8Array, noiseKey: Uint8Array, signature: Uint8Array): Promise<boolean> {
+  try {
+    const key = await crypto.subtle.importKey('raw', publicKey, { name: 'Ed25519' }, false, ['verify']);
+    const context = encoder.encode('codeg-relay/noise\n');
+    const message = new Uint8Array(context.length + noiseKey.length);
+    message.set(context);
+    message.set(noiseKey, context.length);
+    return await crypto.subtle.verify({ name: 'Ed25519' }, key, signature, message);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The X25519 public keys of small order (the protocol's vectors
+ * `x25519LowOrder`), less their top bit, which X25519 ignores: 0 and 1, the
+ * two points of order 8, and p - 1, p, p + 1 written without reduction.
+ * Every Diffie-Hellman with one of them gives zero, whatever the other key.
+ */
+const SMALL_ORDER = [
+  '0000000000000000000000000000000000000000000000000000000000000000',
+  '0100000000000000000000000000000000000000000000000000000000000000',
+  'e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800',
+  '5f9c95bca3508c24b1d0b1559c83ef5b04445cc4581c8e86d8224eddd09f1157',
+  'ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f',
+  'edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f',
+  'eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f',
+];
+
+/** Whether a 32-byte X25519 public key is one of small order, with its top bit set or not. */
+export function smallOrder(key: Uint8Array): boolean {
+  const masked = Uint8Array.from(key, (byte, i) => (i === 31 ? byte & 0x7f : byte));
+  const text = Array.from(masked, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return SMALL_ORDER.includes(text);
+}
+
 // ------------------------------------------------------------- signing keys
 
 /**

@@ -4,7 +4,8 @@
  * by the Worker only, under its own headers (api/index.ts): Codeg opens it
  * with the request in the fragment, and client/authorize.ts does the rest.
  * One narrow column in the middle of the window: the connection, the title
- * (and for a Codeg Web, the server asking), then who is signed in and the
+ * (and for a Codeg Web, the server asking; for a Codeg server or the mobile
+ * app, the device), then who is signed in and the
  * decision, or the ways to sign in. Every outcome (an answer, a request that
  * cannot be used, a service that cannot be reached) keeps the column and
  * puts its words and next step where the decision was.
@@ -39,6 +40,7 @@ const c = zh
       device: '设备：',
       warn: '只在你刚在自己的 Codeg 里点了登录时才确认。',
       relay: '还可以让你的电脑使用 SpaceRing 中继。',
+      pair: '还可以查看这个账号下的电脑，并请求连接它们。',
       signIn: '登录以继续',
       signedIn: '当前账号',
       switch: '切换账号',
@@ -57,6 +59,7 @@ const c = zh
       device: 'Device:',
       warn: 'Only confirm if you just clicked Sign in in your own Codeg.',
       relay: 'It can also connect your computers to SpaceRing’s relay.',
+      pair: 'It can also see the computers on this account and ask to connect to them.',
       signIn: 'Sign in to continue',
       signedIn: 'Signed in as',
       switch: 'Switch account',
@@ -139,8 +142,17 @@ const c = zh
               <ConsoleIcon name="desktop" class="origin__icon" />
               <span>{c.device} <bdi class="origin__host" data-device-name></bdi></span>
             </p>
+            {/*
+              The Codeg mobile app: it returns to its own fixed address, so
+              the page names the app and the device it says it is on.
+            */}
+            <p class="origin" data-mobile hidden>
+              <ConsoleIcon name="phone" class="origin__icon" />
+              <span><span data-mobile-client></span> · {c.device} <bdi class="origin__host" data-mobile-device></bdi></span>
+            </p>
             <p class="authz__warn" data-warn hidden>{c.warn}</p>
             <p class="authz__scope" data-scope-relay hidden>{c.relay}</p>
+            <p class="authz__scope" data-scope-pair hidden>{c.pair}</p>
             <noscript><p class="authz__lede">{c.noscript}</p></noscript>
             <div class="authz__next">
               <a class="btn btn--primary" data-open hidden><span>{c.back}</span><Icon name="arrow" /></a>

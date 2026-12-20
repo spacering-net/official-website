@@ -71,7 +71,7 @@ if (root) {
   let me: Me | null = null;
   let callback: string | null = null;
   let clientOrigin: string | null = null;
-  // desktop, web or server (a codeg-server instance's own account)
+  // desktop, web, server (a codeg-server instance's own account) or mobile (the Codeg app)
   let clientType = 'desktop';
   let busy = false;
   let sequence = 0;
@@ -172,8 +172,16 @@ if (root) {
       label.textContent = (server ? label.dataset.server : label.dataset.web) ?? '';
       el('device').hidden = !server;
       el('device-name').textContent = server ? (data.client.device_name ?? '') : '';
-      el('warn').hidden = !server;
-      el('scope-relay').hidden = !String(data.scope).split(' ').includes('relay:host');
+      // The mobile app returns to its own fixed address: the page names the
+      // app and the phone it says it is on.
+      const mobile = clientType === 'mobile';
+      el('mobile').hidden = !mobile;
+      el('mobile-client').textContent = mobile ? (data.client.name ?? '') : '';
+      el('mobile-device').textContent = mobile ? (data.client.device_name ?? '') : '';
+      el('warn').hidden = !server && !mobile;
+      const scopes = String(data.scope).split(' ');
+      el('scope-relay').hidden = !scopes.includes('relay:host');
+      el('scope-pair').hidden = !scopes.includes('relay:pair');
       if (clientOrigin) {
         // Every Web instance is registered at HTTPS on the standard port, so
         // its host alone names it; anything else is shown exactly as sent.
@@ -243,12 +251,15 @@ if (root) {
       }
       const url = new URL(data.callback_url);
       // Web: the instance's registered HTTPS address. Server: the instance
-      // shown on the page, its code in the fragment. Desktop: the loopback
-      // port Codeg is listening on for this sign-in.
+      // shown on the page, its code in the fragment. Mobile: the app's own
+      // address, the code or the refusal in the fragment. Desktop: the
+      // loopback port Codeg is listening on for this sign-in.
       const port = Number(url.port);
       const answer = new URLSearchParams(url.hash.slice(1));
       const safe = clientType === 'server'
         ? (url.protocol === 'https:' || url.protocol === 'http:') && url.origin === clientOrigin && url.pathname === '/srn-callback/' && !url.search && answer.has('code') && answer.has('state')
+        : clientType === 'mobile'
+        ? url.origin === 'https://codeg.app' && url.pathname === '/srn/callback' && !url.search && answer.has('state') && (answer.has('code') || answer.get('error') === 'access_denied')
         : !url.hash && (clientOrigin ? url.protocol === 'https:' && url.origin === clientOrigin && url.pathname === '/auth/srn/callback'
           : url.protocol === 'http:' && url.hostname === '127.0.0.1' && port >= 1024 && port <= 65535 && url.pathname === '/auth/callback');
       if (!safe || url.username || url.password) throw new Error('callback');

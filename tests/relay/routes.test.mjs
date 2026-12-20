@@ -510,7 +510,9 @@ test('server instances: any http(s) origin at /srn-callback/, the code in the fr
 test('the migration keeps every connection, request and registration, and their references', () => {
   const sqlite = new DatabaseSync(':memory:');
   sqlite.exec('PRAGMA foreign_keys = ON');
+  // the database as 0004 found it (later migrations have their own tests)
   const files = readdirSync(ACCOUNT_MIGRATIONS).filter((f) => f.endsWith('.sql')).sort();
+  files.splice(files.indexOf('0004_relay.sql') + 1);
   assert.equal(files.at(-1), '0004_relay.sql');
   for (const f of files.slice(0, -1)) sqlite.exec(readFileSync(new URL(f, ACCOUNT_MIGRATIONS), 'utf8'));
   sqlite.prepare(sqlUser).run(ID, 10000, 'Ada', 'ada@example.com');

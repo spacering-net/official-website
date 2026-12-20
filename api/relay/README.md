@@ -5,8 +5,10 @@ it registers the computers whose Codeg uses SpaceRing's relay, signs the
 tokens the relay admits them with, publishes the keys that check those
 tokens, and publishes the regions and their relay nodes. Each node
 (`jp-1.relay.codeg.app` …) is Codeg's `codeg-relay` program on its own
-machine (Codeg's `docs/relay-hosting.md`). SpaceRing never learns which
-phones or browsers reach a computer.
+machine (Codeg's `docs/relay-hosting.md`). It also lets the Codeg mobile app
+add a computer of its own account without a QR code: it lists the account's
+computers and signs a short pairing ticket for one (below). SpaceRing never
+learns which phones or browsers end up reaching a computer.
 
 Relay nodes and the computers' pages (`<hostId>.jp.relay.codeg.app`) live
 under `relay.codeg.app`, a domain apart from `spacering.net`, so a page a
@@ -30,6 +32,21 @@ region's `<region>.spacering.net`) stay here.
    `/api/client/v1/relay/*` or `/.well-known/codeg-relay/*`: Codeg and the
    relay call them from Rust, not a browser, and through a region's proxy
    (below) they come from a relay node's address.
+
+## Pairing from the mobile app
+
+1. Apply `db/migrations/0005_mobile_pair.sql` (`pnpm db:migrate:remote`)
+   **before** deploying the code: it adds the `mobile` client kind and the
+   scope `profile:read relay:pair`, registers the public `codeg-mobile`
+   client (`api/clients/README.md`), and adds `noise_pk`, `noise_sig` and
+   `region` to `relay_hosts`, which the new code reads and writes. Take a D1
+   bookmark first (`wrangler d1 time-travel info DB`), as for any migration.
+2. Deploy. Everything is additive: older Codeg sends none of the new token
+   fields and is answered as before; until a computer's Codeg reports its
+   Noise key, the app shows it as needing an update (`409 host_outdated`).
+3. Pairing tickets are signed with the relay signing keys (below) and
+   checked with the same JWKS, so there is nothing more to set up. A relay
+   accepts them from `codeg-relay` 0.1.4 on.
 
 ## Signing keys
 
@@ -157,18 +174,20 @@ and answers 404 for anything else; it logs neither bodies nor the
 Codeg's relay setup (`docs/relay-hosting.md`) has the proxy configuration.
 
 Requests through a proxy reach the Worker from the node's address, shared by
-every computer in the region, so `relay/hosts`, `relay/token` and
-`relay/regions` skip the per-address `CLIENT_LIMIT`
-(`api/clients/routes.ts`): the first two are limited per account, the third
-is public and cached.
+every computer in the region, so `relay/hosts`, `relay/token`,
+`relay/pair-ticket` and `relay/regions` skip the per-address `CLIENT_LIMIT`
+(`api/clients/routes.ts`): all but the regions are limited per account, the
+regions are public and cached.
 
 ## API
 
 All bodies are flat JSON (unknown or repeated names are refused). Codeg's
 calls take its connection's Bearer token (no cookie) and need the scope
 `profile:read relay:host`; one without it gets `403 insufficient_scope`, and
-Codeg asks the person to sign in again. An invalid, expired or revoked token
-gets `401 invalid_token`.
+Codeg asks the person to sign in again. The mobile app's two calls (the list
+and tickets, below) need `profile:read relay:pair` instead, which only the
+mobile app can hold; neither scope does the other's work. An invalid,
+expired or revoked token gets `401 invalid_token`.
 
 - `POST /api/client/v1/relay/hosts`, `{ host_id, host_pk, name, ts, sig }`:
   `host_pk` the computer's Ed25519 public key (base64url, 32 bytes), `host_id`
@@ -181,7 +200,8 @@ gets `401 invalid_token`.
   `403 { error: "host_limit", hosts: [{ host_id, name, created_at }] }`
   (`created_at` in Unix seconds); `429` (10 a minute per account).
   A computer another account removed may be registered to this one.
-- `POST /api/client/v1/relay/token`, `{ host_id }`: `200 { token, expires_at,
+- `POST /api/client/v1/relay/token`, `{ host_id, noise_pk?, noise_sig?, region? }`:
+  `200 { token, expires_at,
   tier, limits: { hosts, devices, conns, bps }, regionsRev }` (`expires_at` in
   Unix seconds; `regionsRev` the `rev` of `RELAY_REGIONS`: a Codeg holding an
   older one fetches the regions again); `404 host_not_registered`;
@@ -189,6 +209,31 @@ gets `401 invalid_token`.
   while the keys or the regions are not set up. Never registers. Counts as a
   use of the connection (renewed at most daily, as `/me` is). The token is
   good on every node; Codeg sends it only to nodes of the regions.
+  A Codeg that can be paired from the app adds `noise_pk` (its X25519 Noise
+  static key, base64url, 32 bytes, not of small order) and `noise_sig` (base64url,
+  64 bytes: its identity key's Ed25519 signature over
+  `"codeg-relay/noise\n"` followed by the raw key, the protocol's section
+  9.2), always together, and `region` (`[a-z0-9-]{1,32}`, the region it
+  chose). A signature that does not verify with the computer's registered
+  `host_pk` gets `400 bad_noise_binding` and no token; a field malformed, or
+  one of the pair alone, `400 invalid_request`. They are stored only with a
+  token issued; a field left out leaves the stored value as it is.
+- `GET /api/client/v1/relay/hosts` (the mobile app, `relay:pair`):
+  `200 { hosts: [{ host_id, host_pk, name, region, noise_pk, noise_sig,
+  last_seen_at }] }`, the account's computers not removed, oldest first;
+  `region`, `noise_pk`, `noise_sig` are null until its Codeg reports them,
+  `last_seen_at` is its last relay token (ISO, or null). The app checks each
+  itself (`host_id` is the digest of `host_pk`, `noise_sig` binds `noise_pk`
+  to it) before using it. `429` (30 a minute per account).
+- `POST /api/client/v1/relay/pair-ticket` (the mobile app, `relay:pair`),
+  `{ host_id, device_pk }`: `device_pk` the device's X25519 static key for
+  this pairing (base64url, 32 bytes, not of small order). `200 { ticket,
+  expires_at }` (Unix seconds); `404 host_not_found` (also for another
+  account's computer, or a removed one); `409 host_outdated` (its Codeg has
+  not reported a Noise key); `400 invalid_request`; `429` (30 a minute per
+  account); `503 unavailable` while the keys are not set up. The app asks
+  for a new ticket for every attempt; the relay and the computer each accept
+  a ticket once.
 - `GET /api/client/v1/relay/regions` (no credentials): `200` with the
   validated `RELAY_REGIONS` (above), `Cache-Control: public, max-age=60`;
   `503 unavailable` while it is missing or invalid. Codeg fetches it from its
@@ -197,6 +242,13 @@ gets `401 invalid_token`.
   `iss` (the site's origin), `aud: "codeg-relay"`, `sub` (the SRN, decimal),
   `hid`, `tier`, `lim`, `iat`, `exp` (`iat` + 21600, six hours: the
   protocol's ceiling), `jti`.
+- The pairing ticket: the same kind of JWS by the same active key, claims
+  `iss`, `aud: "codeg-relay-pair"` (so neither passes for the other), `sub`
+  (the SRN of the app's account), `hid`, `dpk` (the `device_pk` asked for),
+  `iat`, `exp` (`iat` + 300, five minutes), `jti` (16 random bytes,
+  base64url). The relay checks it, and that `sub` is the account the
+  computer logged in with; the computer checks it again, and that `dpk` is
+  the key the device's handshake used (Codeg's relay protocol, section 8.5).
 - `GET /api/me/relay/hosts` (website cookie): `{ account_srn, tier, limits,
   hosts: [{ id, host_id, name, created_at, last_token_at }] }`, removed ones left out.
 - `DELETE /api/me/relay/hosts/:id` (cookie, the site's exact Origin, JSON
@@ -209,4 +261,4 @@ gets `401 invalid_token`.
   cached five minutes.
 
 The audit log records registrations, restorations and removals only, never
-token requests. Deleting an account deletes its computers and its plan.
+token requests, lists or tickets. Deleting an account deletes its computers and its plan.

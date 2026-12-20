@@ -7,6 +7,8 @@
  *
  *   POST   /api/client/v1/relay/hosts   register this computer (Codeg's Bearer, relay:host)
  *   POST   /api/client/v1/relay/token   a relay token for a registered computer (the same)
+ *   GET    /api/client/v1/relay/hosts   the account's computers (the mobile app's Bearer, relay:pair)
+ *   POST   /api/client/v1/relay/pair-ticket   a ticket to pair with one of them (the same)
  *   GET    /api/client/v1/relay/regions the regions and their relay nodes (public)
  *   GET    /api/me/relay/hosts          the account's computers, its tier and limits (website cookie)
  *   DELETE /api/me/relay/hosts/:id      remove one (cookie, the site's Origin, expected_srn)
@@ -14,10 +16,10 @@
  *
  * Mounted inside the client routes (api/clients/routes.ts), whose middleware
  * sets the no-store headers and limits requests per address, except these
- * three Codeg calls: they may arrive through a region's proxy
+ * Codeg calls: they may arrive through a region's proxy
  * (`<region>.spacering.net` forwards `/api/client/v1/relay/*`), where the
- * address is the node's. Registration and tokens are limited per account
- * below; the regions are public and cached.
+ * address is the node's. Registration, tokens, the list and tickets are
+ * limited per account below; the regions are public and cached.
  */
 import { Hono, type Context } from 'hono';
 import { audit } from '../audit';
@@ -25,9 +27,9 @@ import { later } from '../context';
 import { uuidv7 } from '../ids';
 import type { SessionUser } from '../rings/routes';
 import { useConnection, type Connection } from '../clients/connection';
-import { displayText, limited, NOW, objectBody, RELAY_SCOPE } from '../clients/protocol';
+import { displayText, limited, NOW, objectBody, PAIR_SCOPE, RELAY_SCOPE } from '../clients/protocol';
 import { regionRules, regions, tiers, withLimits, type Limits, type RegionsConfig, type Tier } from './config';
-import { b64u, fromB64u, HOST_ID, hostId, jwks, registrationSigned, signingKeys, signToken, type SigningKey } from './keys';
+import { b64u, fromB64u, HOST_ID, hostId, jwks, noiseBound, registrationSigned, signingKeys, signToken, smallOrder, type SigningKey } from './keys';
 
 type C = Context<{ Bindings: Env }>;
 
@@ -42,9 +44,24 @@ const CLOCK_SKEW = 300;
 const TOKEN_TTL = 6 * 60 * 60;
 /** How long a client or cache may keep the regions, in seconds. */
 const REGIONS_MAX_AGE = 60;
-/** Per account and minute: token requests (a computer asks about every five hours), registrations. */
+/**
+ * A pairing ticket's life, in seconds: long enough to try every node of a
+ * region and wait for the person at the computer to answer, short enough
+ * that one taken from the app is of little use (it is also bound to the
+ * device's key and used once).
+ */
+const TICKET_TTL = 5 * 60;
+/**
+ * Per account and minute: token requests (a computer asks about every five
+ * hours), registrations, the mobile app's look at the account's computers,
+ * and its pairing tickets (one each attempt).
+ */
 const TOKEN_LIMIT = 30;
 const REGISTER_LIMIT = 10;
+const LIST_LIMIT = 30;
+const TICKET_LIMIT = 30;
+/** A relay region's ID, as the computer reports the one it chose. */
+const REGION_ID = /^[a-z0-9-]{1,32}$/;
 /** A computer's name, as Codeg sends it. */
 const NAME_MAX = 64;
 
@@ -94,14 +111,18 @@ interface HostRow {
 export function relayRoutes(session: (c: C) => Promise<SessionUser | null>) {
   const app = new Hono<{ Bindings: Env }>();
 
-  /** Codeg's connection, from its Bearer token alone, holding relay:host; or the answer refusing it. */
-  const connection = async (c: C): Promise<{ conn: Connection; error?: undefined } | { conn?: undefined; error: Response }> => {
+  /**
+   * Codeg's connection, from its Bearer token alone, holding the scope the
+   * call needs: relay:host to host a computer, relay:pair (the mobile app)
+   * to reach one. Neither does the other's work. Or the answer refusing it.
+   */
+  const connection = async (c: C, scope: string = RELAY_SCOPE): Promise<{ conn: Connection; error?: undefined } | { conn?: undefined; error: Response }> => {
     const token = tokenFrom(c);
     if (!token || c.req.header('cookie')) return { error: c.json({ error: 'invalid_token' }, 401) };
     const conn = await useConnection(c.env, token);
     if (!conn) return { error: c.json({ error: 'invalid_token' }, 401) };
     // signed in before relay hosting existed, or without asking for it: Codeg signs in again
-    if (conn.scope !== RELAY_SCOPE) return { error: c.json({ error: 'insufficient_scope' }, 403) };
+    if (conn.scope !== scope) return { error: c.json({ error: 'insufficient_scope' }, 403) };
     return { conn };
   };
 
@@ -196,13 +217,27 @@ export function relayRoutes(session: (c: C) => Promise<SessionUser | null>) {
   // A token for a computer registered to this account and not removed; never
   // a registration. It counts as a use of the connection (useConnection), and
   // records the connection as the one to revoke if the computer is removed.
+  //
+  // A Codeg that can be paired from the mobile app also reports its Noise
+  // static key with the signature binding it to the computer's identity key,
+  // and its relay region; they are stored with the token they came with, and
+  // a request without them leaves the stored ones as they are (older Codeg).
   app.post('/client/v1/relay/token', async (c) => {
     const { conn, error } = await connection(c);
     if (error) return error;
     if (await limited(c.env, 'relay-token', conn.user_id, TOKEN_LIMIT)) return rateError(c);
-    const b = await objectBody(c.req.raw, ['host_id']);
+    const b = await objectBody(c.req.raw, ['host_id', 'noise_pk', 'noise_sig', 'region']);
     if (!b || typeof b.host_id !== 'string' || !HOST_ID.test(b.host_id)) return c.json({ error: 'invalid_request' }, 400);
     const host = b.host_id;
+    // the key and its signature come together; a small-order key would make
+    // every handshake with the computer worthless, and the app refuses it
+    const noiseKey = b.noise_pk === undefined ? null : fromB64u(b.noise_pk, 32);
+    const noiseSig = b.noise_sig === undefined ? null : fromB64u(b.noise_sig, 64);
+    if ((b.noise_pk === undefined) !== (b.noise_sig === undefined) || (b.noise_pk !== undefined && (!noiseKey || !noiseSig || smallOrder(noiseKey)))
+      || (b.region !== undefined && (typeof b.region !== 'string' || !REGION_ID.test(b.region)))) {
+      return c.json({ error: 'invalid_request' }, 400);
+    }
+    const region = b.region === undefined ? null : (b.region as string);
     let keys: SigningKey[];
     let config: RegionsConfig;
     try {
@@ -211,8 +246,19 @@ export function relayRoutes(session: (c: C) => Promise<SessionUser | null>) {
     } catch {
       return c.json({ error: 'unavailable' }, 503);
     }
-    const result = await c.env.DB.prepare(`UPDATE relay_hosts SET last_token_at = ${NOW}, session_id = ?3 WHERE host_id = ?1 AND user_id = ?2 AND removed_at IS NULL`)
-      .bind(host, conn.user_id, conn.connection_id).run();
+    if (noiseKey && noiseSig) {
+      // Checked with the key the computer registered (its host_id is that
+      // key's digest, so it cannot have changed). A computer that is not
+      // there falls through to the answers below.
+      const row = await c.env.DB.prepare('SELECT host_pk FROM relay_hosts WHERE host_id = ?1 AND user_id = ?2 AND removed_at IS NULL')
+        .bind(host, conn.user_id).first<{ host_pk: string }>();
+      const hostKey = row ? fromB64u(row.host_pk, 32) : null;
+      if (row && !(hostKey && (await noiseBound(hostKey, noiseKey, noiseSig)))) return c.json({ error: 'bad_noise_binding' }, 400);
+    }
+    const result = await c.env.DB.prepare(`UPDATE relay_hosts SET last_token_at = ${NOW}, session_id = ?3,
+        noise_pk = COALESCE(?4, noise_pk), noise_sig = COALESCE(?5, noise_sig), region = COALESCE(?6, region)
+      WHERE host_id = ?1 AND user_id = ?2 AND removed_at IS NULL`)
+      .bind(host, conn.user_id, conn.connection_id, noiseKey && b64u(noiseKey), noiseSig && b64u(noiseSig), region).run();
     if (result.meta.changes !== 1) {
       const row = await c.env.DB.prepare('SELECT removed_at FROM relay_hosts WHERE host_id = ?1 AND user_id = ?2').bind(host, conn.user_id).first<{ removed_at: string | null }>();
       return row ? c.json({ error: 'host_removed' }, 403) : c.json({ error: 'host_not_registered' }, 404);
@@ -234,6 +280,65 @@ export function relayRoutes(session: (c: C) => Promise<SessionUser | null>) {
     // The nodes come from the regions alone; the revision tells a Codeg whose
     // copy is older to fetch them again (within one token's life).
     return c.json({ token, expires_at: exp, tier, limits, regionsRev: config.rev });
+  });
+
+  // ------------------------------------------------------------- mobile app
+  //
+  // The Codeg mobile app (relay:pair) adds a computer of its account: it
+  // lists them with what it needs to check each one itself (the identity
+  // key the host ID is the digest of, the Noise key and the signature
+  // binding the two), then asks for a ticket naming the computer and the
+  // key it will pair with. The relay and the computer both check the ticket
+  // (Codeg's relay protocol, section 8.5); the person at the computer still
+  // approves the device, unless they chose to trust their own account.
+  app.get('/client/v1/relay/hosts', async (c) => {
+    const { conn, error } = await connection(c, PAIR_SCOPE);
+    if (error) return error;
+    if (await limited(c.env, 'relay-list', conn.user_id, LIST_LIMIT)) return rateError(c);
+    const { results } = await c.env.DB.prepare(`SELECT host_id, host_pk, name, region, noise_pk, noise_sig, last_token_at FROM relay_hosts
+      WHERE user_id = ?1 AND removed_at IS NULL ORDER BY created_at, id LIMIT 100`).bind(conn.user_id)
+      .all<{ host_id: string; host_pk: string; name: string; region: string | null; noise_pk: string | null; noise_sig: string | null; last_token_at: string | null }>();
+    // last seen: its last relay token, which a computer online asks for about every five hours
+    const hosts = results.map(({ last_token_at, ...host }) => ({ ...host, last_seen_at: last_token_at }));
+    return c.json({ hosts });
+  });
+
+  app.post('/client/v1/relay/pair-ticket', async (c) => {
+    const { conn, error } = await connection(c, PAIR_SCOPE);
+    if (error) return error;
+    if (await limited(c.env, 'relay-ticket', conn.user_id, TICKET_LIMIT)) return rateError(c);
+    const b = await objectBody(c.req.raw, ['host_id', 'device_pk']);
+    const deviceKey = b ? fromB64u(b.device_pk, 32) : null;
+    // the device's X25519 static key for this pairing; a small-order one
+    // would make the handshake's secrets zero, so nobody pairs with it
+    if (!b || typeof b.host_id !== 'string' || !HOST_ID.test(b.host_id) || !deviceKey || smallOrder(deviceKey)) return c.json({ error: 'invalid_request' }, 400);
+    const host = b.host_id;
+    let keys: SigningKey[];
+    try {
+      keys = signingKeys(c.env.RELAY_SIGNING_KEYS);
+    } catch {
+      return c.json({ error: 'unavailable' }, 503);
+    }
+    // someone else's computer is not found, exactly as one that does not exist
+    const row = await c.env.DB.prepare('SELECT noise_pk FROM relay_hosts WHERE host_id = ?1 AND user_id = ?2 AND removed_at IS NULL')
+      .bind(host, conn.user_id).first<{ noise_pk: string | null }>();
+    if (!row) return c.json({ error: 'host_not_found' }, 404);
+    // its Codeg has not reported a Noise key yet: too old to be paired this way
+    if (!row.noise_pk) return c.json({ error: 'host_outdated' }, 409);
+    const iat = Math.floor(Date.now() / 1000);
+    const exp = iat + TICKET_TTL;
+    const ticket = await signToken(keys, {
+      iss: new URL(c.env.SITE_URL).origin,
+      // not the relay token's audience, so neither passes for the other
+      aud: 'codeg-relay-pair',
+      sub: String(conn.number),
+      hid: host,
+      dpk: b64u(deviceKey),
+      iat,
+      exp,
+      jti: b64u(crypto.getRandomValues(new Uint8Array(16))),
+    });
+    return c.json({ ticket, expires_at: exp });
   });
 
   // ----------------------------------------------------------------- regions

@@ -1,4 +1,4 @@
-import { hash, NOW, SCOPES_SQL } from './protocol';
+import { hash, NOW, PAIR_SCOPE, SCOPES_SQL } from './protocol';
 
 /**
  * Codeg connections (client_sessions) as their Bearer tokens prove them: the
@@ -20,11 +20,15 @@ export interface Connection {
 }
 
 // Enabled, and for Web still with a maintainer (deleting that account leaves it inactive).
-export const registrationActive = `r.enabled = 1 AND (r.client_type IN ('desktop', 'server') OR r.owner_user_id IS NOT NULL)`;
-// Each kind of client with its own kind of grant, so none can use another's.
-export const grantMatches = (alias: string) => `((r.client_type = 'desktop' AND ${alias}.grant_kind = 'srn-desktop-code-v1')
+export const registrationActive = `r.enabled = 1 AND (r.client_type IN ('desktop', 'server', 'mobile') OR r.owner_user_id IS NOT NULL)`;
+// Each kind of client with its own kind of grant, so none can use another's;
+// and relay:pair with the mobile app's grant only, both ways (as the schema
+// also insists).
+export const grantMatches = (alias: string) => `(((r.client_type = 'desktop' AND ${alias}.grant_kind = 'srn-desktop-code-v1')
   OR (r.client_type = 'web' AND ${alias}.grant_kind = 'srn-web-code-v1')
-  OR (r.client_type = 'server' AND ${alias}.grant_kind = 'srn-server-code-v1'))`;
+  OR (r.client_type = 'server' AND ${alias}.grant_kind = 'srn-server-code-v1')
+  OR (r.client_type = 'mobile' AND ${alias}.grant_kind = 'srn-mobile-code-v1'))
+  AND ((r.client_type = 'mobile') = (${alias}.scope = '${PAIR_SCOPE}')))`;
 const sessionValid = `s.revoked_at IS NULL AND s.expires_at > ${NOW} AND s.scope IN ${SCOPES_SQL} AND ${registrationActive} AND ${grantMatches('s')}`;
 
 /**

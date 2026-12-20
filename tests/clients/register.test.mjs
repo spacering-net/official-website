@@ -43,3 +43,17 @@ test('development desktop builds get a public loopback registration with no secr
     }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('development mobile builds get a public registration at the app’s callback, with no secret', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'srn-registration-'));
+  try {
+    const output = join(dir, 'dev');
+    execFileSync(process.execPath, [script.pathname, '--mobile-id', 'codeg-mobile-dev', '--output', output], { encoding: 'utf8' });
+    const sql = readFileSync(join(output, 'registration.sql'), 'utf8');
+    assert.ok(sql.includes("'codeg-mobile-dev','mobile','Codeg Mobile','https://codeg.app/srn/callback'"));
+    assert.throws(() => statSync(join(output, 'client-secret')));
+    for (const args of [['--mobile-id', 'codeg-mobile'], ['--mobile-id', 'codeg-mobile-Dev'], ['--mobile-id', 'codeg-mobile-dev', '--desktop-id', 'codeg-desktop-dev']]) {
+      assert.notEqual(spawnSync(process.execPath, [script.pathname, ...args, '--output', join(dir, 'bad')]).status, 0, args.join(' '));
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

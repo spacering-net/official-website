@@ -9,19 +9,23 @@ import { isIP } from 'node:net';
 const USAGE = `Usage:
   Web instance:     node scripts/register-codeg-client.mjs --owner-srn 10000 --public-url https://codeg.example.com --output /secure/new-directory
   Rotate a secret:  node scripts/register-codeg-client.mjs --rotate-client-id codeg-web-… --output /secure/new-directory
-  Desktop build:    node scripts/register-codeg-client.mjs --desktop-id codeg-desktop-dev --name "Codeg Dev" --output /secure/new-directory`;
+  Desktop build:    node scripts/register-codeg-client.mjs --desktop-id codeg-desktop-dev --name "Codeg Dev" --output /secure/new-directory
+  Mobile build:     node scripts/register-codeg-client.mjs --mobile-id codeg-mobile-dev --name "Codeg Mobile Dev" --output /secure/new-directory`;
 const { values } = parseArgs({ options: {
   'owner-srn': { type: 'string' }, 'public-url': { type: 'string' }, output: { type: 'string' },
-  'rotate-client-id': { type: 'string' }, 'desktop-id': { type: 'string' }, name: { type: 'string' },
+  'rotate-client-id': { type: 'string' }, 'desktop-id': { type: 'string' }, 'mobile-id': { type: 'string' }, name: { type: 'string' },
 } });
 const rotate = values['rotate-client-id'];
 const desktop = values['desktop-id'];
-const modes = [rotate, desktop, values['public-url']].filter(Boolean).length;
+const mobile = values['mobile-id'];
+const modes = [rotate, desktop, mobile, values['public-url']].filter(Boolean).length;
 if (!values.output || modes !== 1 || (values['public-url'] && !values['owner-srn'])) throw new Error(USAGE);
 if (rotate && !/^codeg-web-[A-Za-z0-9_-]{16,128}$/.test(rotate)) throw new Error('Invalid client ID');
 // The release build is codeg-desktop (migration 0003); other builds get their own ID.
 if (desktop && (!/^codeg-desktop-[a-z0-9]{1,24}$/.test(desktop))) throw new Error('A desktop ID is codeg-desktop-<1-24 lowercase letters or digits>');
-const name = values.name ?? 'Codeg';
+// The release app is codeg-mobile (migration 0005); other builds get their own ID.
+if (mobile && (!/^codeg-mobile-[a-z0-9]{1,24}$/.test(mobile))) throw new Error('A mobile ID is codeg-mobile-<1-24 lowercase letters or digits>');
+const name = values.name ?? (mobile ? 'Codeg Mobile' : 'Codeg');
 if (!/^[\p{L}\p{N} ._-]{1,40}$/u.test(name)) throw new Error('Invalid display name');
 let publicUrl;
 if (values['public-url']) {
@@ -40,6 +44,11 @@ if (desktop) {
   await writeFile(sqlPath, `INSERT INTO client_registrations (client_id,client_type,name,redirect_uri,created_at,updated_at)
 VALUES (${q(desktop)},'desktop',${q(name)},'http://127.0.0.1/auth/callback',${stamp},${stamp});\n`, { mode: 0o600, flag: 'wx' });
   console.info(`Client ID: ${desktop}\nRegistration SQL: ${sqlPath}\nNo database or deployment has been changed.`);
+} else if (mobile) {
+  // A public client: no secret, the app's one claimed HTTPS callback (every build shares it).
+  await writeFile(sqlPath, `INSERT INTO client_registrations (client_id,client_type,name,redirect_uri,created_at,updated_at)
+VALUES (${q(mobile)},'mobile',${q(name)},'https://codeg.app/srn/callback',${stamp},${stamp});\n`, { mode: 0o600, flag: 'wx' });
+  console.info(`Client ID: ${mobile}\nRegistration SQL: ${sqlPath}\nNo database or deployment has been changed.`);
 } else {
   const clientId = rotate ?? `codeg-web-${randomBytes(32).toString('base64url')}`;
   const secret = randomBytes(32).toString('base64url');
