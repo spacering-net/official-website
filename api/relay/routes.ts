@@ -15,11 +15,13 @@
  *   GET    /.well-known/codeg-relay/jwks.json   the public keys (relayJwks, served by api/index.ts)
  *
  * Mounted inside the client routes (api/clients/routes.ts), whose middleware
- * sets the no-store headers and limits requests per address, except these
- * Codeg calls: they may arrive through a region's proxy
- * (`<region>.spacering.net` forwards `/api/client/v1/relay/*`), where the
- * address is the node's. Registration, tokens, the list and tickets are
- * limited per account below; the regions are public and cached.
+ * sets the no-store headers and limits requests per address, except
+ * registration, tokens and the regions: a computer may ask for them through
+ * a region's proxy (`<region>.spacering.net` forwards
+ * `/api/client/v1/relay/*`), where the address is the node's. Registration
+ * and tokens are limited per account below, the regions are public and
+ * cached. The mobile app's list and tickets keep the per-address limit and
+ * are limited per account below as well.
  */
 import { Hono, type Context } from 'hono';
 import { audit } from '../audit';

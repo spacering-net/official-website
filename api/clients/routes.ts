@@ -30,11 +30,14 @@ const uuid = (value: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-
 /**
  * Codeg's relay calls, which a region's proxy (`<region>.spacering.net`)
  * forwards: there the address is the relay node's, shared by every computer
- * in the region, so they skip the per-address limit. Registration, tokens,
- * the mobile app's list and pairing tickets are limited per account
- * (api/relay/routes.ts); the regions are public and cached.
+ * in the region, so they skip the per-address limit. Registration and tokens
+ * are limited per account (api/relay/routes.ts); the regions are public and
+ * cached. The mobile app's host list and pairing tickets are not among them:
+ * the app calls SpaceRing itself, so they keep the per-address limit, which
+ * also bounds the session lookups an unknown token costs.
  */
-const viaRegion = (c: C) => /\/client\/v1\/relay\/(?:hosts|token|regions|pair-ticket)$/.test(c.req.path);
+const viaRegion = (c: C) =>
+  /\/client\/v1\/relay\/(?:token|regions)$/.test(c.req.path) || (c.req.method === 'POST' && /\/client\/v1\/relay\/hosts$/.test(c.req.path));
 const rateError = (c: C) => c.json({ error: 'rate_limited' }, 429, { 'Retry-After': '60' });
 const tokenFrom = (c: C) => /^Bearer ([A-Za-z0-9_-]{43})$/.exec(c.req.header('authorization') ?? '')?.[1];
 const profile = (row: ProfileRow, origin: string) => ({

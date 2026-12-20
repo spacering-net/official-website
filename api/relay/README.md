@@ -174,10 +174,12 @@ and answers 404 for anything else; it logs neither bodies nor the
 Codeg's relay setup (`docs/relay-hosting.md`) has the proxy configuration.
 
 Requests through a proxy reach the Worker from the node's address, shared by
-every computer in the region, so `relay/hosts`, `relay/token`,
-`relay/pair-ticket` and `relay/regions` skip the per-address `CLIENT_LIMIT`
-(`api/clients/routes.ts`): all but the regions are limited per account, the
-regions are public and cached.
+every computer in the region, so registration (`POST relay/hosts`),
+`relay/token` and `relay/regions` skip the per-address `CLIENT_LIMIT`
+(`api/clients/routes.ts`): the first two are limited per account, the regions
+are public and cached. The mobile app's `GET relay/hosts` and
+`relay/pair-ticket` keep the per-address limit (the app calls SpaceRing
+itself) on top of their per-account one.
 
 ## API
 

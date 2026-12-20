@@ -461,14 +461,22 @@ test('pairing tickets refuse a device key that is not one, small-order keys amon
   assert.equal((await t.ticket(phone, host.id, { device_pk: good })).status, 200);
 });
 
-test('the list and tickets: limited per account, not per address (a region proxy forwards them too)', async () => {
+test('the list and tickets: limited per address and per account; registration and tokens only per account', async () => {
   const t = await setup();
   const desktop = await t.connect();
   const phone = await t.connectMobile();
   const host = makeHost();
-  await t.register(desktop, host);
-  await t.token(desktop, host.id, host.noise);
+  // the app calls SpaceRing itself: an exhausted address limit stops it before any lookup
   t.env.CLIENT_LIMIT = binding(0);
+  for (const res of [await t.list(phone), await t.ticket(phone, host.id), await t.list({ access_token: 'x'.repeat(43) })]) {
+    assert.equal(res.status, 429);
+    assert.equal(res.headers.get('retry-after'), '60');
+  }
+  // a region proxy forwards registration and tokens from a node's shared address
+  assert.equal((await t.register(desktop, host)).status, 200);
+  assert.equal((await t.token(desktop, host.id, host.noise)).status, 200);
+
+  t.env.CLIENT_LIMIT = binding(100000);
   for (let i = 0; i < 30; i++) {
     assert.equal((await t.list(phone)).status, 200);
     assert.equal((await t.ticket(phone, host.id)).status, 200);
@@ -478,7 +486,6 @@ test('the list and tickets: limited per account, not per address (a region proxy
     assert.equal(res.headers.get('retry-after'), '60');
   }
   // another account has its own
-  t.env.CLIENT_LIMIT = binding(100000);
   t.setUser(BO);
   const bos = await t.connectMobile({ device_name: 'Bo’s Pixel', platform: 'android' });
   assert.equal((await t.list(bos)).status, 200);

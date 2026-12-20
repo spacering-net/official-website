@@ -218,9 +218,12 @@ website or Codeg workspace APIs.
 
 - Every client route and the connection list: `CLIENT_LIMIT`, 300 a minute
   per address (a Workers Rate Limiting binding; no database write). Except
-  `/api/client/v1/relay/{hosts,token,pair-ticket,regions}`, which a region's
-  proxy forwards from a relay node's address: all but the regions are limited
-  per account (`api/relay/README.md`), the regions are public and cached.
+  `POST /api/client/v1/relay/hosts`, `/api/client/v1/relay/token` and
+  `/api/client/v1/relay/regions`, which a region's proxy forwards from a relay
+  node's address: the first two are limited per account
+  (`api/relay/README.md`), the regions are public and cached. The mobile
+  app's `GET relay/hosts` and `relay/pair-ticket` keep this limit as well as
+  their per-account one.
 - Anonymous steps, per address and step: `CLIENT_FLOW_LIMIT`, 20 a minute for
   desktop, server and mobile request creation, page lookup and their code exchange.
 - After authentication, in D1 (`client_rate_limits`): a Web client's request
