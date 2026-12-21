@@ -1966,6 +1966,17 @@ export const MANIFEST_SCHEMA: Readonly<Record<string, unknown>> = {
           "$ref": "#/$defs/StatusBarAlignment",
           "description": "Which side it sits on.",
           "default": "right"
+        },
+        "popover": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContributionId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional panel id (`contributes.panels`) opened as an anchored popover\nabove this status bar item on click."
         }
       },
       "required": [

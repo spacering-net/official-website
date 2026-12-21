@@ -320,7 +320,7 @@ interface ContributesPart {
   tools?: ToolPart[];
   commands?: { id: string; title?: Text; keybinding?: string | null }[];
   panels?: PanelPart[];
-  statusBar?: { id: string }[];
+  statusBar?: { id: string; popover?: string | null }[];
   hooks?: HookPart[];
   events?: string[];
   mcp?: McpPart[];
@@ -937,6 +937,11 @@ function manifestRules(m: ExtensionManifest): ExtensionProblem[] {
   });
   const withNav = panels.filter((p) => !!p.nav).map((p) => p.id);
   if (withNav.length > 1) bad('multiple_nav_panels', '/contributes/panels', `only one panel may declare \`nav\`; these do: ${withNav.join(', ')}`);
+  // a status bar item's popover (API 1.5) names one of the panels
+  const panelIds = new Set(panels.map((p) => p.id));
+  (c.statusBar ?? []).forEach((item, i) => {
+    if (item.popover != null && !panelIds.has(item.popover)) bad('unknown_reference', `/contributes/statusBar/${i}/popover`, `no panel with id ${JSON.stringify(item.popover)}`);
+  });
   if ((c.statusBar ?? []).length > MAX_STATUS_BAR_ITEMS) bad('too_many_status_bar_items', '/contributes/statusBar', `${c.statusBar!.length} status bar items; at most ${MAX_STATUS_BAR_ITEMS}`);
 
   // check_hooks
@@ -1046,12 +1051,13 @@ function manifestRules(m: ExtensionManifest): ExtensionProblem[] {
   return out;
 }
 
-/** The ids of the panels a phase-two mount point shows in a place of its own: a timeline item's, a file viewer's, a sidebar view's (validate.rs mounted_panels). An action's panel is not one: it opens as a workspace tab or a page. */
+/** The ids of the panels a phase-two mount point shows in a place of its own: a timeline item's, a file viewer's, a sidebar view's, a status bar item's popover (validate.rs mounted_panels). An action's panel is not one: it opens as a workspace tab or a page. */
 function mountedPanels(c: ContributesPart): Set<string> {
   const ids = new Set<string>();
   for (const t of c.timelineItems ?? []) if (t.panel != null) ids.add(t.panel);
   for (const v of c.fileViewers ?? []) ids.add(v.panel);
   for (const v of c.sidebarViews ?? []) ids.add(v.panel);
+  for (const s of c.statusBar ?? []) if (s.popover != null) ids.add(s.popover);
   return ids;
 }
 

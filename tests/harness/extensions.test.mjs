@@ -506,6 +506,7 @@ test('every manifest Codeg takes is taken, every one it refuses is refused', () 
     ['hook_timeout_out_of_range', variant('manifest-full.json', (m) => (m.contributes.hooks[1].timeoutMs = 20000))],
     ['hook_timeout_out_of_range', variant('manifest-full.json', (m) => (m.contributes.hooks[1].timeoutMs = 0))],
     ['too_many_status_bar_items', variant('manifest-full.json', (m) => (m.contributes.statusBar = ['a', 'b', 'c', 'd'].map((id) => ({ id }))))],
+    ['unknown_reference', variant('manifest-full.json', (m) => (m.contributes.statusBar[0].popover = 'nope'))],
     ['settings_version_not_positive', variant('manifest-full.json', (m) => (m.contributes.settings.version = 0))],
     ['invalid_setting_field', variant('manifest-full.json', (m) => (m.contributes.settings.fields[0].default = 'x'))],
     ['invalid_setting_field', variant('manifest-full.json', (m) => (m.contributes.settings.fields[1].default = 'c'))],
@@ -589,6 +590,19 @@ test('every manifest Codeg takes is taken, every one it refuses is refused', () 
   assert.deepEqual(grantSetOf(validateManifest(url).manifest), grantSetOf(fixture('samples/manifest-native.json')));
   // a `CODEG_` environment variable is a name like any other (Codeg lets extensions set them)
   assert.deepEqual(codesOf(variant('manifest-full.json', (m) => (m.contributes.mcp[0].env = { CODEG_TOKEN: 'x' }))), []);
+  // a status bar item's popover (API 1.5) shows a panel of its own: that panel needs no placement, and null is no popover
+  const popover = (change) => validateManifest(variant('manifest-full.json', (m) => {
+    m.contributes.panels[1].placements = [];
+    delete m.contributes.panels[1].actions;
+    m.contributes.statusBar[0].popover = 'chart';
+    change(m);
+  })).problems.map((p) => [p.code, p.path]);
+  assert.deepEqual(popover(() => {}), []);
+  assert.deepEqual(popover((m) => (m.contributes.statusBar[0].popover = null)), [['no_placements', '/contributes/panels/1/placements']]);
+  assert.deepEqual(popover((m) => (m.contributes.statusBar[0].popover = 'nope')), [
+    ['no_placements', '/contributes/panels/1/placements'],
+    ['unknown_reference', '/contributes/statusBar/0/popover'],
+  ]);
 });
 
 test('the phase-two mount points are taken as Codeg takes them', () => {
