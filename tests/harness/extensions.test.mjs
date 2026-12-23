@@ -494,6 +494,7 @@ test('every manifest Codeg takes is taken, every one it refuses is refused', () 
     ['duplicate_placement', variant('manifest-full.json', (m) => (m.contributes.panels[1].placements = ['page', 'page']))],
     ['nav_without_page', variant('manifest-full.json', (m) => (m.contributes.panels[0].placements = ['workspace']))],
     ['multiple_nav_panels', variant('manifest-full.json', (m) => (m.contributes.panels[1].nav = {}))],
+    ['keep_pages_alive_without_page', variant('manifest-minimal.json', (m) => (m.keepPagesAlive = true))],
     ['too_many_panel_actions', variant('manifest-full.json', (m) => m.contributes.panels[1].actions.push(...['a', 'b'].map((id) => ({ id, title: { en: id }, icon: 'circle' }))))],
     ['duplicate_panel_action', variant('manifest-full.json', (m) => (m.contributes.panels[1].actions[1].id = 'refresh'))],
     ['panel_actions_without_page', variant('manifest-full.json', (m) => (m.contributes.panels[1].placements = ['workspace']))],
@@ -590,6 +591,11 @@ test('every manifest Codeg takes is taken, every one it refuses is refused', () 
   assert.deepEqual(grantSetOf(validateManifest(url).manifest), grantSetOf(fixture('samples/manifest-native.json')));
   // a `CODEG_` environment variable is a name like any other (Codeg lets extensions set them)
   assert.deepEqual(codesOf(variant('manifest-full.json', (m) => (m.contributes.mcp[0].env = { CODEG_TOKEN: 'x' }))), []);
+  // `keepPagesAlive` (API 1.6) needs a panel shown as a page, and is no permission the user gives
+  const kept = (keep) => variant('manifest-full.json', (m) => (m.keepPagesAlive = keep));
+  assert.deepEqual(codesOf(kept(true)), []);
+  assert.deepEqual(codesOf(variant('manifest-minimal.json', (m) => (m.keepPagesAlive = false))), []);
+  assert.deepEqual(grantSetOf(validateManifest(kept(true)).manifest), grantSetOf(validateManifest(kept(false)).manifest));
   // a status bar item's popover (API 1.5) shows a panel of its own: that panel needs no placement, and null is no popover
   const popover = (change) => validateManifest(variant('manifest-full.json', (m) => {
     m.contributes.panels[1].placements = [];

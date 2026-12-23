@@ -64,6 +64,8 @@ export interface ExtensionManifest {
   runtime?: { node?: string; main?: string; binary?: Record<string, string> };
   capabilities?: string[];
   contributes?: Record<string, unknown>;
+  /** API 1.6: its pages stay mounted while another page is shown, unless the user chose otherwise */
+  keepPagesAlive?: boolean;
   recommends?: { ref: string }[];
 }
 
@@ -76,7 +78,8 @@ export interface ExtensionProblem {
    * platform_unknown (each: a name only a newer Codeg knows), and the rules
    * Codeg checks a manifest against beyond its schema (requires_runtime,
    * missing_capability, duplicate_id, no_placements, duplicate_placement,
-   * nav_without_page, multiple_nav_panels, too_many_panel_actions,
+   * nav_without_page, multiple_nav_panels, keep_pages_alive_without_page,
+   * too_many_panel_actions,
    * duplicate_panel_action, panel_actions_without_page,
    * panel_action_without_command, unknown_reference (a command or panel
    * an action or a mount point names that contributes does not declare),
@@ -937,6 +940,7 @@ function manifestRules(m: ExtensionManifest): ExtensionProblem[] {
   });
   const withNav = panels.filter((p) => !!p.nav).map((p) => p.id);
   if (withNav.length > 1) bad('multiple_nav_panels', '/contributes/panels', `only one panel may declare \`nav\`; these do: ${withNav.join(', ')}`);
+  if (m.keepPagesAlive && !panels.some((p) => p.placements.includes('page'))) bad('keep_pages_alive_without_page', '/keepPagesAlive', '`keepPagesAlive` needs a panel with the `page` placement');
   // a status bar item's popover (API 1.5) names one of the panels
   const panelIds = new Set(panels.map((p) => p.id));
   (c.statusBar ?? []).forEach((item, i) => {
