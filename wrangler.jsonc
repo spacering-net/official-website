@@ -131,7 +131,7 @@
     // every change. The signing keys are the secret RELAY_SIGNING_KEYS.
     "RELAY_REGIONS": {
       "v": 1,
-      "rev": 4,
+      "rev": 5,
       "regions": [
         {
           "id": "kr",
@@ -151,7 +151,8 @@
           "shellDomain": "kr.relay.codeg.app",
           "nodes": [
             { "id": "kr-1", "url": "https://kr-1.relay.codeg.app" },
-            { "id": "kr-2", "url": "https://kr-2.relay.codeg.app" }
+            { "id": "kr-2", "url": "https://kr-2.relay.codeg.app" },
+            { "id": "kr-3", "url": "https://kr-3.relay.codeg.app" }
           ]
         },
         {
@@ -195,6 +196,27 @@
             { "id": "us-1", "url": "https://us-1.relay.codeg.app" },
             { "id": "us-2", "url": "https://us-2.relay.codeg.app" }
           ]
+        },
+        {
+          "id": "de",
+          "name": "Germany (Frankfurt)",
+          "names": {
+            "zh-CN": "德国（法兰克福）",
+            "zh-TW": "德國（法蘭克福）",
+            "ja": "ドイツ（フランクフルト）",
+            "ko": "독일 (프랑크푸르트)",
+            "es": "Alemania (Fráncfort)",
+            "de": "Deutschland (Frankfurt)",
+            "fr": "Allemagne (Francfort)",
+            "pt": "Alemanha (Frankfurt)",
+            "ar": "ألمانيا (فرانكفورت)"
+          },
+          "api": "https://spacering.net",
+          "shellDomain": "de.relay.codeg.app",
+          "nodes": [
+            { "id": "de-1", "url": "https://de-1.relay.codeg.app" },
+            { "id": "de-2", "url": "https://de-2.relay.codeg.app" }
+          ]
         }
       ]
     },
@@ -202,7 +224,7 @@
     // concurrent connections and bytes a second (0: no limit). An account is
     // free unless relay_plans says otherwise (scripts/relay-plan.mjs).
     "RELAY_TIERS": {
-      "free": { "hosts": 3, "devices": 5, "conns": 5, "bps": 2097152 },
+      "free": { "hosts": 3, "devices": 5, "conns": 5, "bps": 5242880 },
       "paid": { "hosts": 10, "devices": 16, "conns": 16, "bps": 0 }
     }
   },
