@@ -131,7 +131,7 @@
     // every change. The signing keys are the secret RELAY_SIGNING_KEYS.
     "RELAY_REGIONS": {
       "v": 1,
-      "rev": 5,
+      "rev": 7,
       "regions": [
         {
           "id": "kr",
