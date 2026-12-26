@@ -128,11 +128,24 @@ test('regions: IDs are [a-z][a-z0-9-]{0,15}, never a host ID, and all different'
   ]);
 });
 
-test('regions: a node url is an https origin under .relay.codeg.app, used once', () => {
+test('regions: a node url is an https origin under any domain but SpaceRing’s, used once', () => {
+  for (const url of [
+    'https://relay.example.com',
+    'https://example.com',
+    'https://cn-1.relay.example.com:8443',
+    'https://cn-1.codeg.app',
+    'https://relay.codeg.app',
+    'https://xn--bcher-kva.example',
+    'https://notspacering.net',
+    'https://spacering.net.example.com',
+  ]) {
+    assert.equal(prod(changed((c) => (cn(c).nodes[0].url = url))).regions[0].nodes[0].url, url);
+  }
   const urls = [
     'http://cn-1.relay.codeg.app',
-    'https://cn-1.relay.codeg.app:8443',
     'https://cn-1.relay.codeg.app:443',
+    'https://cn-1.relay.codeg.app:0',
+    'https://cn-1.relay.codeg.app:08443',
     'https://cn-1.relay.codeg.app/',
     'https://cn-1.relay.codeg.app/v1',
     'https://cn-1.relay.codeg.app?x=1',
@@ -141,19 +154,18 @@ test('regions: a node url is an https origin under .relay.codeg.app, used once',
     'https://user:pw@cn-1.relay.codeg.app',
     'https://CN-1.relay.codeg.app',
     'https://cn_1.relay.codeg.app',
-    'https://cn-1.relay.example.com',
-    'https://cn-1.relay.codeg.app.example.com',
-    'https://cn-1relayspacering.net',
-    'https://cn-1.relay.codeg.application',
-    'https://evilrelay.codeg.app',
-    'https://relay.codeg.app',
-    'https://cn-1.codeg.app',
     'https://cn-1.spacering.net',
     'https://spacering.net',
     'wss://cn-1.relay.codeg.app',
     'cn-1.relay.codeg.app',
     'http://127.0.0.1:7443',
     'http://localhost:7443',
+    'https://127.0.0.1',
+    'https://203.0.113.7',
+    'https://127.0x1',
+    'https://[::1]',
+    'https://localhost',
+    'https://xn--a.example.com',
     '',
     5,
   ];
@@ -192,8 +204,11 @@ test('regions: api is https://spacering.net or an https origin under .spacering.
   ]);
 });
 
-test('regions: shellDomain is a lowercase host under .relay.codeg.app, one per region, apart from every node', () => {
-  const domains = ['CN.relay.codeg.app', 'cn.relay.example.net', 'spacering.net', 'cn.spacering.net', 'cn.relay.spacering.net', 'relay.codeg.app', 'cn.codeg.app', '.relay.codeg.app', 'cn..relay.codeg.app', 'cn_x.relay.codeg.app', 'https://cn.relay.codeg.app', 'cn.relay.codeg.app.', '-cn.relay.codeg.app', '', 7];
+test('regions: shellDomain is a lowercase domain outside SpaceRing’s, one per region, apart from every node', () => {
+  for (const domain of ['cn.relay.example.net', 'example.com', 'cn.codeg.app']) {
+    assert.equal(prod(changed((c) => (cn(c).shellDomain = domain))).regions[0].shellDomain, domain);
+  }
+  const domains = ['CN.relay.codeg.app', 'localhost', '203.0.113.7', '127.0x1', 'xn--a.example.com', 'cn.relay.codeg.app:8443', 'spacering.net', 'cn.spacering.net', 'cn.relay.spacering.net', '.relay.codeg.app', 'cn..relay.codeg.app', 'cn_x.relay.codeg.app', 'https://cn.relay.codeg.app', 'cn.relay.codeg.app.', '-cn.relay.codeg.app', '', 7];
   refuses([
     ...domains.map((domain) => [`shellDomain ${JSON.stringify(domain)}`, changed((c) => (cn(c).shellDomain = domain)), /shellDomain is not/]),
     ['no shellDomain', changed((c) => delete cn(c).shellDomain), /shellDomain is not/],
@@ -201,26 +216,6 @@ test('regions: shellDomain is a lowercase host under .relay.codeg.app, one per r
     ['a node at a shellDomain', changed((c) => (jp(c).nodes[0].url = 'https://cn.relay.codeg.app')), /under shellDomain/],
     ['a node under a shellDomain', changed((c) => (jp(c).nodes[0].url = 'https://x.cn.relay.codeg.app')), /under shellDomain/],
     ['a node under its own shellDomain', changed((c) => (jp(c).nodes[0].url = 'https://jp-1.jp.relay.codeg.app')), /under shellDomain/],
-  ]);
-});
-
-test('regions: every shellDomain shares one parent, and every node lies under it', () => {
-  // a node deeper under the parent passes
-  assert.equal(prod(changed((c) => (jp(c).nodes[0].url = 'https://jp-1.x.relay.codeg.app'))).regions[1].nodes[0].url, 'https://jp-1.x.relay.codeg.app');
-  // Every entry one level deeper: the parent is edge.relay.codeg.app, and
-  // nodes must follow it even though the relay suffix alone would let them stay.
-  const deeper = (c) => {
-    for (const r of c.regions) {
-      r.shellDomain = `${r.id}.edge.relay.codeg.app`;
-      for (const node of r.nodes) node.url = `https://${node.id}.edge.relay.codeg.app`;
-    }
-  };
-  assert.equal(prod(changed(deeper)).regions[1].shellDomain, 'jp.edge.relay.codeg.app');
-  refuses([
-    ['two parents', changed((c) => (jp(c).shellDomain = 'jp.edge.relay.codeg.app')), /share one parent/],
-    ['a node outside the parent', changed((c) => { deeper(c); jp(c).nodes[0].url = 'https://jp-1.relay.codeg.app'; }), /is not under edge\.relay\.codeg\.app/],
-    ['a node under another branch', changed((c) => { deeper(c); jp(c).nodes[0].url = 'https://jp-1.west.relay.codeg.app'; }), /is not under edge\.relay\.codeg\.app/],
-    ['a node at the parent itself', changed((c) => { deeper(c); jp(c).nodes[0].url = 'https://edge.relay.codeg.app'; }), /is not under edge\.relay\.codeg\.app/],
   ]);
 });
 
@@ -260,9 +255,7 @@ test('regions: loopback http only when the site itself runs on this machine', ()
     [
       ['another machine', changed((c) => (cn(c).nodes[0].url = 'http://192.168.1.5:7443')), /url is not/],
       ['a loopback path', changed((c) => (cn(c).nodes[0].url = 'http://127.0.0.1:7443/')), /url is not/],
-      ['https on a port, off loopback', changed((c) => (cn(c).nodes[0].url = 'https://cn-1.relay.codeg.app:8443')), /url is not/],
-      ['the domain rules still hold for the rest', changed((c) => (jp(c).shellDomain = 'jp.edge.relay.codeg.app')), /share one parent/],
-      ['the suffixes still hold for the rest', changed((c) => (jp(c).nodes[0].url = 'https://jp-1.spacering.net')), /url is not/],
+      ['the domain rules still hold for the rest', changed((c) => (jp(c).nodes[0].url = 'https://jp-1.spacering.net')), /url is not/],
     ],
     dev,
   );

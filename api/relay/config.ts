@@ -74,15 +74,13 @@ export interface RegionsConfig {
 
 /**
  * Which hosts a configuration may name. Relay hosts (what browsers load pages
- * from and Codeg sends relay tokens to) and SpaceRing's API hosts sit under
- * different suffixes, so no relay page is ever same-site with spacering.net.
+ * from and Codeg sends relay tokens to) may be under any domain but
+ * SpaceRing's own, so no relay page is ever same-site with spacering.net.
  */
 export interface RegionRules {
-  /** Every node and shellDomain host ends with it (leading dot: subdomains only). */
-  relaySuffix: string;
-  /** Every region api host other than mainApi ends with it (leading dot: subdomains only). */
+  /** Every region api host other than mainApi ends with it, and no relay host does (leading dot: subdomains only). */
   apiSuffix: string;
-  /** The one api origin outside the api suffix. */
+  /** The one api origin outside the api suffix; its host is never a relay. */
   mainApi: string;
   /** Local development: a node or api may be a plain http origin on this machine, port included. */
   allowLoopbackHttp: boolean;
@@ -90,7 +88,6 @@ export interface RegionRules {
 
 /** The rules Codeg applies to what it fetches; a configuration they refuse would be dropped there as a whole. */
 export const PRODUCTION_RULES: RegionRules = {
-  relaySuffix: '.relay.codeg.app',
   apiSuffix: '.spacering.net',
   mainApi: 'https://spacering.net',
   allowLoopbackHttp: false,
@@ -134,6 +131,9 @@ const text = (value: unknown): value is string => typeof value === 'string' && v
 /** A lowercase DNS name, label by label. */
 const hostname = (value: unknown): value is string =>
   typeof value === 'string' && value.length <= 253 && value.split('.').every((label) => LABEL.test(label));
+/** A lowercase domain name of two labels or more, as the URL parser writes it: not an address (`127.1`), not `localhost`. */
+const domain = (value: unknown): value is string =>
+  hostname(value) && value.includes('.') && !/(?:^|\.)(?:\d+|0x[0-9a-f]*)$/.test(value) && origin(`https://${value}`) !== null;
 /** `host` is a proper subdomain of `suffix` (which starts with a dot). */
 const under = (host: string, suffix: string) => host.length > suffix.length && host.endsWith(suffix);
 
@@ -146,7 +146,8 @@ function origin(value: unknown): URL | null {
   } catch {
     return null;
   }
-  return url.origin === value ? url : null;
+  // The URL parser takes port 0, which Codeg refuses.
+  return url.origin === value && url.port !== '0' ? url : null;
 }
 
 /**
@@ -171,7 +172,11 @@ export function regions(raw: unknown, rules: RegionRules): RegionsConfig {
   if (!Array.isArray(list) || list.length < 1 || list.length > REGIONS_MAX) return fail(`not 1–${REGIONS_MAX} regions`);
 
   const loopback = (url: URL) => rules.allowLoopbackHttp && url.protocol === 'http:' && LOOPBACK.includes(url.hostname);
-  const remote = (url: URL, suffix: string) => url.protocol === 'https:' && url.port === '' && hostname(url.hostname) && under(url.hostname, suffix);
+  const mainHost = new URL(rules.mainApi).hostname;
+  /** SpaceRing's own site and API hosts: never a relay. */
+  const ours = (host: string) => host === mainHost || under(host, rules.apiSuffix);
+  const remoteApi = (url: URL) => url.protocol === 'https:' && url.port === '' && hostname(url.hostname) && under(url.hostname, rules.apiSuffix);
+  const remoteNode = (url: URL) => url.protocol === 'https:' && domain(url.hostname) && !ours(url.hostname);
 
   const ids = new Set<string>();
   const urls = new Set<string>();
@@ -201,11 +206,11 @@ export function regions(raw: unknown, rules: RegionRules): RegionsConfig {
       names = Object.fromEntries(entries) as Record<string, string>;
     }
     const api = origin(item.api);
-    if (!api || !(item.api === rules.mainApi || loopback(api) || remote(api, rules.apiSuffix))) {
+    if (!api || !(item.api === rules.mainApi || loopback(api) || remoteApi(api))) {
       return fail(`region ${id}: api is not ${rules.mainApi} or an https origin under ${rules.apiSuffix}`);
     }
     const shellDomain = item.shellDomain;
-    if (!hostname(shellDomain) || !under(shellDomain, rules.relaySuffix)) return fail(`region ${id}: shellDomain is not a lowercase host under ${rules.relaySuffix}`);
+    if (!domain(shellDomain) || ours(shellDomain)) return fail(`region ${id}: shellDomain is not a lowercase domain name outside ${mainHost}`);
     if (shellDomains.includes(shellDomain)) return fail(`shellDomain ${shellDomain} is used twice`);
     shellDomains.push(shellDomain);
     if (item.retired !== undefined && typeof item.retired !== 'boolean') return fail(`region ${id}: retired is not true or false`);
@@ -218,7 +223,7 @@ export function regions(raw: unknown, rules: RegionRules): RegionsConfig {
       if (!record(entry)) return fail(`region ${id}: a node is not an object`);
       const nodeId = uniqueId(entry.id);
       const url = origin(entry.url);
-      if (!url || !(loopback(url) || remote(url, rules.relaySuffix))) return fail(`node ${nodeId}: url is not an https origin under ${rules.relaySuffix}`);
+      if (!url || !(loopback(url) || remoteNode(url))) return fail(`node ${nodeId}: url is not an https origin of a domain outside ${mainHost}`);
       if (urls.has(url.origin)) return fail(`node ${nodeId}: url is used twice`);
       urls.add(url.origin);
       if (!loopback(url)) nodeHosts.push(url.hostname);
@@ -239,14 +244,6 @@ export function regions(raw: unknown, rules: RegionRules): RegionsConfig {
     for (const shell of shellDomains) {
       if (host === shell || host.endsWith(`.${shell}`)) return fail(`node host ${host} is or lies under shellDomain ${shell}`);
     }
-  }
-  // One parent for every shellDomain, and every node under it: the Shell
-  // derives where nodes live from its page's host.
-  const parents = new Set(shellDomains.map((shell) => shell.slice(shell.indexOf('.') + 1)));
-  if (parents.size !== 1) return fail('the shellDomains do not share one parent domain');
-  const [parent] = parents;
-  for (const host of nodeHosts) {
-    if (!host.endsWith(`.${parent}`)) return fail(`node host ${host} is not under ${parent}`);
   }
 
   const config: RegionsConfig = { v: 1, rev: rev as number, regions: out };

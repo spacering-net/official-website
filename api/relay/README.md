@@ -125,16 +125,21 @@ drop the leaked one, upload once. What happens then:
   - Region and node IDs match `[a-z][a-z0-9-]{0,15}`, are not 26 base32
     characters (a host ID's shape), and are all different, regions and
     nodes together.
-  - A node `url` is an `https://` origin (no port, path or user info) whose
-    host ends with `.relay.codeg.app`; no two nodes share one.
+  - A node `url` is an `https://` origin (no path or user info; a port only
+    when it is not 443) under any domain but `spacering.net`, never an IP
+    address; no two nodes share one.
   - `api` is `https://spacering.net` or an `https://` origin whose host ends
     with `.spacering.net` (never a relay host).
-  - `shellDomain` is a lowercase host ending with `.relay.codeg.app`,
-    different for each region; no node host is a `shellDomain` or lies
-    under one.
-  - Every `shellDomain` less its first label is the same parent
-    (`relay.codeg.app`), and every node host lies under it.
+  - `shellDomain` is a lowercase domain name, any but `spacering.net` or one
+    under it, different for each region; no node host is a `shellDomain` or
+    lies under one.
   - `name` and each `names` entry are non-empty text; `retired` is a boolean.
+
+  Codeg up to 0.60.0, Codeg Mobile up to 2.3.0 and `codeg-relay` up to 0.1.6
+  accept only hosts under `.relay.codeg.app`, without a port, and drop the
+  whole configuration for the one they had when it names another. Before
+  listing another domain, update every relay node, and expect older apps to
+  stay on the last configuration they took.
 
   With `SITE_URL` on this machine (`wrangler dev`), a node or `api` may also
   be a plain http origin on loopback (`127.0.0.1`, `localhost`, `[::1]`, any
