@@ -83,6 +83,17 @@ const PAGE_HEADERS = {
 };
 
 /**
+ * The same for the pages anyone may read (Harness, ring cards), where
+ * Cloudflare's Web Analytics runs too: Cloudflare puts its script into the
+ * HTML, and it reports to /cdn-cgi/rum on this site. The authorization page
+ * goes without: its address holds a sign-in request.
+ */
+const PUBLIC_PAGE_HEADERS = {
+  ...PAGE_HEADERS,
+  'Content-Security-Policy': PAGE_HEADERS['Content-Security-Policy'].replace("script-src 'self'", "script-src 'self' https://static.cloudflareinsights.com"),
+};
+
+/**
  * The pages rendered on demand: the addresses wrangler.jsonc sends to the
  * script first (run_worker_first). Only `astro dev` asks, as it renders every
  * page through the script: the others go out as their files do, without the
@@ -122,7 +133,7 @@ async function page(request: Request, env: Env, ctx: ExecutionContext): Promise<
   if (hit) return fromCache(hit);
   const rendered = await render(request, env, ctx);
   const res = new Response(rendered.body, rendered);
-  for (const [k, v] of Object.entries(PAGE_HEADERS)) res.headers.set(k, v);
+  for (const [k, v] of Object.entries(PUBLIC_PAGE_HEADERS)) res.headers.set(k, v);
   if (cache && res.status === 200 && /\bpublic\b/.test(res.headers.get('Cache-Control') ?? '')) {
     // Harness's pages and the sitemap change with the plugin switch (scripts/harness-plugins.mjs)
     const tag = /^\/(?:zh\/)?harness(?:\/|$)|^\/sitemap/.test(new URL(request.url).pathname) ? HARNESS_TAG : undefined;
