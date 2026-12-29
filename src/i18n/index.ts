@@ -388,7 +388,7 @@ const en: Dict = {
     tag: 'Open source 01',
     title: 'Codeg',
     kicker: 'The multi-agent coding workspace.',
-    body: 'Fifteen coding agents in one workspace, including Claude Code, Codex and OpenCode. Resume any agent’s session, delegate with an @, and run tasks in parallel worktrees.',
+    body: 'Twenty-one coding agents in one workspace, including Claude Code, Codex and OpenCode. Resume any agent’s session, delegate with an @, and run tasks in parallel worktrees.',
     actions: { github: 'View on GitHub', docs: 'Read the docs', download: 'Download' },
     stats: { stars: 'stars', forks: 'forks' },
     holo: {
@@ -632,7 +632,7 @@ const zh: Dict = {
     tag: '开源 01',
     title: 'Codeg',
     kicker: '多智能体协作编程工作台。',
-    body: '十五个编程智能体共用一个工作台，包括 Claude Code、Codex、OpenCode 等。接续任意智能体的会话，用 @ 分派任务，在并行的 worktree 里同时推进。',
+    body: '二十一个编程智能体共用一个工作台，包括 Claude Code、Codex、OpenCode 等。接续任意智能体的会话，用 @ 分派任务，在并行的 worktree 里同时推进。',
     actions: { github: '在 GitHub 查看', docs: '阅读文档', download: '下载' },
     stats: { stars: 'Star', forks: 'Fork' },
     holo: {
