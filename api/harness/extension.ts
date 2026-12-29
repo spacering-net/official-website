@@ -248,6 +248,8 @@ interface ThemePart {
   title?: Text;
   light?: Record<string, string>;
   dark?: Record<string, string>;
+  /** looks for the whole interface (API 1.7); `art` names the files of its drawings */
+  decor?: { art?: Record<string, string> } | null;
 }
 interface TemplatePart {
   id: string;
@@ -838,6 +840,7 @@ function manifestRules(m: ExtensionManifest): ExtensionProblem[] {
         if (!themeValueOk(token, value)) bad('manifest_invalid', `/contributes/themes/${i}/${mode}/${seg(token)}`, `${JSON.stringify(token)}: not a value a theme may set`);
       }
     }
+    for (const [name, file] of Object.entries(t.decor?.art ?? {})) path(`/contributes/themes/${i}/decor/art/${seg(name)}`, file);
   });
   (c.automationTemplates ?? []).forEach((t, i) => icon(`/contributes/automationTemplates/${i}/icon`, t.icon));
   (c.timelineItems ?? []).forEach((t, i) => path(`/contributes/timelineItems/${i}/spec`, t.spec));
@@ -1035,7 +1038,7 @@ function manifestRules(m: ExtensionManifest): ExtensionProblem[] {
     [c.terminalThemes, 'terminalThemes'],
   ] as const) {
     (list ?? []).forEach((t, i) => {
-      if (!Object.keys(t.light ?? {}).length && !Object.keys(t.dark ?? {}).length) bad('empty_theme', `/contributes/${at}/${i}`, `theme ${JSON.stringify(t.id)} sets no value`);
+      if (!Object.keys(t.light ?? {}).length && !Object.keys(t.dark ?? {}).length && !t.decor) bad('empty_theme', `/contributes/${at}/${i}`, `theme ${JSON.stringify(t.id)} sets no value`);
     });
   }
 
@@ -1298,6 +1301,10 @@ function referenceProblems(files: PackageFile[], m: ExtensionManifest): Extensio
     for (const [k, p] of Object.entries(b?.binary ?? {})) need(`/contributes/agents/${i}/distribution/bundled/binary/${k}`, p);
   });
   (c.automationTemplates ?? []).forEach((t, i) => need(`/contributes/automationTemplates/${i}/icon`, iconFile(t.icon)));
+  // (what a drawing holds is Codeg's to check, when the package is installed)
+  (c.themes ?? []).forEach((t, i) => {
+    for (const [name, p] of Object.entries(t.decor?.art ?? {})) need(`/contributes/themes/${i}/decor/art/${seg(name)}`, p);
+  });
   // phase two: timeline item specs and mount point icons
   (c.timelineItems ?? []).forEach((t, i) => need(`/contributes/timelineItems/${i}/spec`, t.spec));
   for (const [key, list] of mountIcons(c)) list.forEach((x, i) => need(`/contributes/${key}/${i}/icon`, iconFile(x.icon)));

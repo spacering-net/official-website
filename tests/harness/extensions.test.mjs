@@ -495,6 +495,7 @@ test('every manifest Codeg takes is taken, every one it refuses is refused', () 
     ['nav_without_page', variant('manifest-full.json', (m) => (m.contributes.panels[0].placements = ['workspace']))],
     ['multiple_nav_panels', variant('manifest-full.json', (m) => (m.contributes.panels[1].nav = {}))],
     ['keep_pages_alive_without_page', variant('manifest-minimal.json', (m) => (m.keepPagesAlive = true))],
+    ['manifest_invalid', variant('manifest-theme.json', (m) => (m.contributes.themes[0].decor = { art: { snow: '../snow.json' } }))],
     ['too_many_panel_actions', variant('manifest-full.json', (m) => m.contributes.panels[1].actions.push(...['a', 'b'].map((id) => ({ id, title: { en: id }, icon: 'circle' }))))],
     ['duplicate_panel_action', variant('manifest-full.json', (m) => (m.contributes.panels[1].actions[1].id = 'refresh'))],
     ['panel_actions_without_page', variant('manifest-full.json', (m) => (m.contributes.panels[1].placements = ['workspace']))],
@@ -876,6 +877,19 @@ test("a manifest's grants and fingerprint are computed over the numbers Codeg re
   assert.deepEqual(validateManifest({ ...base, capabilities: ['hooks:prompt'], contributes: { ...base.contributes, settings: { version: 1 }, hooks: [{ event: 'prompt.before', timeoutMs: 1000 }] } }).problems, []);
   // a newer format written as a float is no newer format to Codeg (Value::as_u64), only a malformed one
   assert.deepEqual((await read(withTool('1').replace('"format":1', '"format":2.0'))).problems.map((p) => p.code), ['manifest_invalid']);
+});
+
+test('a theme may be drawings alone, and each of its drawings is a file of the package', async () => {
+  const theme = { id: 'snow', title: { en: 'Snow' }, decor: { art: { flake: 'drawings/flake.json' }, light: {}, dark: {} } };
+  const m = manifest('acme.snow', { codeg: '>=0.61.0', contributes: { themes: [theme] } });
+  const files = (...paths) => [
+    { path: 'codeg-extension.json', data: enc.encode(JSON.stringify(m)), executable: false },
+    ...paths.map((path) => ({ path, data: enc.encode('{}'), executable: false })),
+  ];
+  const whole = await readExtension('', files('drawings/flake.json'), ACME, null, EXTENSION_LIMITS);
+  assert.deepEqual(whole.problems, []);
+  const without = await readExtension('', files(), ACME, null, EXTENSION_LIMITS);
+  assert.deepEqual(without.problems.map((p) => [p.code, p.path]), [['file_missing', '/contributes/themes/0/decor/art/flake']]);
 });
 
 test('file names keep the code points they have, so what the manifest names is found, hashed and served as Codeg sees it', async (t) => {
