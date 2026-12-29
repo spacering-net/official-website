@@ -6,7 +6,7 @@ SpaceRing（网络空间戒指）官网。大部分页面由 Astro 静态构建�
 
 ## 开发
 
-需要 Node 22.12+ 和 pnpm。
+需要 Node 22.23.4+ 和 pnpm。
 
 ```bash
 pnpm install

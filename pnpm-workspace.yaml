@@ -7,14 +7,12 @@ allowBuilds:
   esbuild: true
   workerd: true
 
-minimumReleaseAgeExclude:
-  - '@astrojs/cloudflare@14.3.4'
-  - '@astrojs/internal-helpers@0.12.0'
-
-# miniflare (the Workers runtime behind wrangler and the Cloudflare plugin) pins
-# sharp 0.35.4, whose bundled librsvg is vulnerable (GHSA-wq5f-xc86-pv6w); 0.35.5
-# fixes it. pnpm 11 reads overrides only from here and the pnpm in Cloudflare's
-# build image only from package.json, so "resolutions" there holds the same one
-# and the two must match. Drop both once miniflare depends on 0.35.5 or later.
+# svgo 4.1.0 (Astro's SVG optimizer) still asks for css-select 6 and css-what 7,
+# which bring a css-what and a domutils with known holes (GHSA alerts fixed in
+# css-what 8.1.0 and domutils 4.1.0). pnpm 11 reads overrides only from here and
+# the pnpm in Cloudflare's build image only from package.json, so "resolutions"
+# there holds the same ones and the two must match. Drop them once svgo asks for
+# css-select 7 or later itself.
 overrides:
-  sharp@<0.35.5: 0.35.5
+  css-select@6: ^7.0.0
+  css-what@7: ^8.1.0

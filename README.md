@@ -6,7 +6,7 @@ The website of SpaceRing, the cyberspace ring. Most pages are a static Astro bui
 
 ## Development
 
-Requires Node 22.12+ and pnpm.
+Requires Node 22.23.4+ and pnpm.
 
 ```bash
 pnpm install
